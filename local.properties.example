@@ -1,0 +1,4 @@
+# Copy to local.properties (git-ignored) and fill in from Supabase > Project Settings > API.
+# Android Studio will also add sdk.dir to that file automatically.
+supabase.url=https://YOUR-PROJECT-REF.supabase.co
+supabase.anonKey=YOUR-ANON-PUBLIC-KEY
