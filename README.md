@@ -51,10 +51,12 @@ Without this the app still works, but you only see new messages while it is open
    ```
    supabase login
    supabase link --project-ref YOUR-PROJECT-REF
-   supabase secrets set WEBHOOK_SECRET="$(openssl rand -hex 32)" FIREBASE_SERVICE_ACCOUNT="$(cat path/to/service-account.json)"
+   export WEBHOOK_SECRET="$(openssl rand -hex 32)"
+   echo "$WEBHOOK_SECRET"        # copy this: you paste it into the webhook in step 5
+   supabase secrets set WEBHOOK_SECRET="$WEBHOOK_SECRET" FIREBASE_SERVICE_ACCOUNT="$(cat path/to/service-account.json)"
    supabase functions deploy notify --no-verify-jwt
    ```
-   Note the `WEBHOOK_SECRET` value you generated (print it before setting, or generate it separately). `--no-verify-jwt` is required because the webhook doesn't carry a user login; the function authenticates callers with the secret header instead.
+   `--no-verify-jwt` is required because the webhook doesn't carry a user login; the function authenticates callers with the secret header instead.
 5. **Create the webhook:** Supabase dashboard > Database > Webhooks > *Create*. Table `messages`, event **Insert**, type *Supabase Edge Functions*, function `notify`, method POST. Add an HTTP header `x-webhook-secret` with the same value as `WEBHOOK_SECRET`.
 6. Install the app on both phones, accept the notification permission when asked, put one phone in the background, send a message from the other.
 
