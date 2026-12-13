@@ -6,6 +6,8 @@ import android.net.Network
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.finchirp.app.data.MessageEntity
+import com.finchirp.app.push.Notifier
+import com.finchirp.app.push.Push
 import io.github.jan.supabase.exceptions.RestException
 import io.github.jan.supabase.realtime.PostgresAction
 import io.github.jan.supabase.realtime.channel
@@ -44,7 +46,8 @@ data class UiState(
 )
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
-    private val repo = (app as App).repo
+    private val theApp = app as App
+    private val repo = theApp.repo
     private val prefs = repo.prefs
 
     private val _ui = MutableStateFlow(UiState())
@@ -84,6 +87,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onStart() {
         foreground = true
+        theApp.foreground = true
+        Notifier.clear(theApp)
+        if (_ui.value.roomId != null) Push.registerCurrentToken(theApp)
         ensureRealtime()
         viewModelScope.launch {
             if (_ui.value.roomId != null) {
@@ -95,6 +101,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onStop() {
         foreground = false
+        theApp.foreground = false
         realtimeJob?.cancel()
         realtimeJob = null
     }
@@ -125,6 +132,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         enterRoomScreen()
         if (repo.pendingCount() > 0) SyncWorker.schedule(getApplication())
+        Push.registerCurrentToken(theApp)
         refreshRoom()
         syncIfPossible()
     }
@@ -156,6 +164,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             it.copy(roomId = res.roomId, code = res.code, myName = clean, myId = prefs.myId, partnerName = null, error = null)
         }
         enterRoomScreen()
+        Push.registerCurrentToken(theApp)
     }
 
     fun joinRoom(code: String, name: String) = launchBusy {
@@ -178,6 +187,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update { it.copy(roomId = res.roomId, myName = clean, myId = prefs.myId, error = null) }
         refreshRoom()
         enterRoomScreen()
+        Push.registerCurrentToken(theApp)
     }
 
     /** Account is already in a room on the server but this install doesn't know it. */

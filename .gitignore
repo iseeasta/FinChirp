@@ -3,6 +3,8 @@
 build/
 .idea/
 local.properties
+google-services.json
+*service-account*.json
 captures/
 .externalNativeBuild/
 .cxx/

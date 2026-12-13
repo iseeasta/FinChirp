@@ -80,6 +80,11 @@ class Prefs(ctx: Context) {
     var myName: String? get() = str("myName"); set(v) = put("myName", v)
     var partnerName: String? get() = str("partnerName"); set(v) = put("partnerName", v)
     var code: String? get() = str("code"); set(v) = put("code", v)
+    /** last FCM token successfully registered on the server */
+    var pushToken: String? get() = str("pushToken"); set(v) = put("pushToken", v)
+    var askedNotifPermission: Boolean
+        get() = sp.getBoolean("askedNotif", false)
+        set(v) = sp.edit().putBoolean("askedNotif", v).apply()
 
     /** epoch millis of the newest server message we have stored */
     var cursor: Long

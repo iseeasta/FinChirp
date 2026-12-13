@@ -127,6 +127,13 @@ class Repo(ctx: Context) {
         return RoomSnapshot(mine.roomId, partner?.displayName, code)
     }
 
+    /** Tells the server which phone to notify. Skips the call when this token is already registered. */
+    suspend fun registerPushToken(token: String) {
+        if (token == prefs.pushToken || !hasSession()) return
+        supabase.postgrest.rpc("register_push_token", buildJsonObject { put("p_token", token) })
+        prefs.pushToken = token
+    }
+
     suspend fun wipeLocal() {
         db.clearAllTables()
         prefs.clear()

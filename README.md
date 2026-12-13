@@ -10,13 +10,16 @@ Minimal two-person text chat for Android. One person creates a room and gets an 
 
 | Part | State |
 |---|---|
-| `supabase/migrations/0001_init.sql` | **Tested** against a real Postgres 16 with simulated users (see below) |
+| `supabase/migrations/0001_init.sql`, `0002_push_tokens.sql` | **Tested** against a real Postgres 16 with simulated users (see below) |
+| `supabase/functions/notify` (push sender) | Logic **tested under Node with a mocked Firebase and Supabase** (9 tests). **Never deployed or run against real Firebase.** The Deno entrypoint `index.ts` was not executed |
 | Android app | **Written but never compiled.** The authoring sandbox had no access to Maven/Google repos. Expect to fix a few compile errors on first build, most likely in supabase-kt API names |
 | Automated tests | One unit test (failure classification). Not run. No integration or UI tests |
-| Push notifications | **Not implemented.** You only get messages while the app is open, or when you next open it |
+| Push notifications (Android side) | Written, **never compiled or run on a device.** Optional: the app works without Firebase configured |
 | End-to-end encryption | **Not implemented.** The server (you, as project owner) can read messages |
 
 ### What the SQL tests covered
+Push tokens: clients cannot read or write the table; a token re-registered under a new identity removes the old identity's row; anonymous callers rejected.
+
 Room creation; one room per user; join with wrong, expired and reused codes; rate limit (10 wrong codes per 10 minutes); third person cannot join; non-member cannot read rooms, members or messages, or insert messages; cannot spoof `sender_id`; cannot set `created_at`; body length limit; duplicate message id is ignored (retry-safe); anonymous (not logged in) role cannot call the functions; leaving a room deletes it with its messages.
 
 ## Setup
@@ -35,6 +38,30 @@ Room creation; one room per user; join with wrong, expired and reused codes; rat
 
 Versions in `gradle/libs.versions.toml` are conservative. Bump them in Android Studio if it offers newer stable ones.
 
+## Push notifications (optional, free)
+
+Without this the app still works, but you only see new messages while it is open or the next time you open it.
+
+**How it works:** when a message is inserted, a Supabase Database Webhook calls the `notify` Edge Function. It looks up the *other* person's device token and asks Firebase Cloud Messaging to wake their phone. The push contains **no message text**. The phone shows "You have a new message", downloads the message from Supabase, and you read it in the app.
+
+1. **Firebase:** create a project at console.firebase.google.com (free Spark plan is enough). Add an Android app with package name `com.finchirp.app`. Download `google-services.json` into `app/` (it is git-ignored). Rebuild.
+2. **Service account:** Firebase console > Project settings > Service accounts > *Generate new private key*. Keep that JSON file out of git.
+3. **Run migration** `supabase/migrations/0002_push_tokens.sql` in the Supabase SQL editor.
+4. **Deploy the function** (needs the [Supabase CLI](https://supabase.com/docs/guides/cli)):
+   ```
+   supabase login
+   supabase link --project-ref YOUR-PROJECT-REF
+   supabase secrets set WEBHOOK_SECRET="$(openssl rand -hex 32)" FIREBASE_SERVICE_ACCOUNT="$(cat path/to/service-account.json)"
+   supabase functions deploy notify --no-verify-jwt
+   ```
+   Note the `WEBHOOK_SECRET` value you generated (print it before setting, or generate it separately). `--no-verify-jwt` is required because the webhook doesn't carry a user login; the function authenticates callers with the secret header instead.
+5. **Create the webhook:** Supabase dashboard > Database > Webhooks > *Create*. Table `messages`, event **Insert**, type *Supabase Edge Functions*, function `notify`, method POST. Add an HTTP header `x-webhook-secret` with the same value as `WEBHOOK_SECRET`.
+6. Install the app on both phones, accept the notification permission when asked, put one phone in the background, send a message from the other.
+
+Test the function logic locally (no network needed): `node --experimental-strip-types --test supabase/functions/notify/handler.test.mjs`
+
+**Limits to expect:** delivery is best-effort. Android battery savers (especially on Xiaomi, Oppo, Vivo, Samsung "deep sleep") can delay or drop pushes for apps they consider idle, and force-stopped apps receive none until opened again. If a push is lost, the message is still on the server and appears the next time the app opens.
+
 ## How it works
 
 **Sending:** type, press send. The message is written to Room as `PENDING` immediately and shows with a `…`. The app tries to upload; on success it becomes `✓`. If the upload fails (no network, timeout, app killed), it stays `PENDING`, and WorkManager retries with exponential backoff (starting at 30s) once a network is available. The message id is generated on the phone and the insert ignores duplicates, so retries can never create duplicates.
@@ -50,7 +77,7 @@ Versions in `gradle/libs.versions.toml` are conservative. Bump them in Android S
 - **Anonymous accounts.** There is no email or password. If you clear app data or reinstall, the identity is gone and that chat can't be recovered from the phone. The app tells you instead of silently creating a new account. Fix later: link an email or OAuth identity.
 - **"End chat" ends it for both people** and deletes all messages on the server. Needs internet.
 - **If the other person ends the chat**, you only find out next time the app opens or comes to the foreground.
-- **No push notifications.** Adding FCM means a Firebase project plus a Supabase Edge Function; it's the natural next step.
+- **Push is generic by design:** no sender name or text in the notification, so nothing leaks on the lock screen.
 - **Not end-to-end encrypted.** TLS protects transit and RLS protects against other users, not against whoever administers the Supabase project.
 - **Last 500 messages** are shown; older ones remain in the local DB but there is no paging UI yet.
 - Release builds have R8 minification off. Turn it on only after testing on a device.
@@ -59,10 +86,13 @@ Versions in `gradle/libs.versions.toml` are conservative. Bump them in Android S
 
 ```
 supabase/migrations/0001_init.sql      schema, RLS, create/join/leave functions
+supabase/migrations/0002_push_tokens.sql  device tokens + register_push_token()
+supabase/functions/notify/             webhook -> Firebase push sender (+ tests)
 app/src/main/java/com/finchirp/app/
   data/Local.kt                        Room entity/DAO, small prefs
   data/Repo.kt                         Supabase calls, outbox flush, cursor pull
   MainViewModel.kt                     screen state, realtime, sync triggers
   SyncWorker.kt                        persistent retry
+  push/Push.kt                         FCM service, token registration, generic notification
   ui/                                  theme + the four screens
 ```
