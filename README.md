@@ -31,6 +31,10 @@ Room creation; one room per user; join with wrong, expired and reused codes; rat
 4. Project Settings > API: copy the **Project URL** and the **anon public** key. Never put the `service_role` key in the app.
 
 ### 2. Android
+
+**No Android Studio? Build in GitHub instead.** In your GitHub repo: Settings > Secrets and variables > Actions > *New repository secret*, add `SUPABASE_URL` and `SUPABASE_ANON_KEY` (Supabase > Project Settings > API; use the legacy `anon` key). Then Actions tab > *Build debug APK* > *Run workflow*. When it finishes, download `finchirp-debug-apk` from the run page, unzip, and install `app-debug.apk` on both phones (allow "install unknown apps"). If the build fails, the red step's log is what to paste back for a fix.
+
+**With Android Studio:**
 1. Open this folder in Android Studio (JDK 17).
 2. Copy `local.properties.example` to `local.properties` and fill in the URL and anon key.
 3. Sync Gradle, fix whatever the compiler complains about, run on two devices (or one device + one emulator).

@@ -83,7 +83,9 @@ grant insert (id, room_id, sender_id, body) on public.messages to authenticated;
 -- ───────────────────────── RPCs ─────────────────────────
 
 create or replace function public._new_code()
-returns text language plpgsql as $$
+returns text language plpgsql
+set search_path = public, extensions   -- Supabase installs pgcrypto in "extensions"
+as $$
 declare
   alphabet constant text := 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; -- no I, O, 0, 1
   bytes bytea := gen_random_bytes(8);
@@ -190,6 +192,8 @@ revoke all on function public.create_room(text), public.join_room(text, text), p
                        public._new_code(), public.is_room_member(uuid) from public, anon;
 grant execute on function public.create_room(text), public.join_room(text, text), public.leave_room(),
                           public.is_room_member(uuid) to authenticated;
+-- Supabase's default privileges grant execute to authenticated on new functions; the internal helper must not be callable.
+revoke all on function public._new_code() from authenticated;
 
 -- ───────────────────────── realtime ─────────────────────────
 alter publication supabase_realtime add table public.messages;
