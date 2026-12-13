@@ -167,11 +167,10 @@ class Repo(ctx: Context) {
         for (m in dao.pending(roomId)) {
             try {
                 // Client-generated id + ignoreDuplicates => retrying is always safe.
-                supabase.postgrest.from("messages").upsert(
-                    InsertMessage(m.id, m.roomId, m.body),
-                    onConflict = "id",
-                    ignoreDuplicates = true,
-                )
+                supabase.postgrest.from("messages").upsert(InsertMessage(m.id, m.roomId, m.body)) {
+                    onConflict = "id"
+                    ignoreDuplicates = true
+                }
                 dao.setStatus(m.id, Status.SENT)
             } catch (e: CancellationException) {
                 throw e
