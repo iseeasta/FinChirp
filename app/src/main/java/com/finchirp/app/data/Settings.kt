@@ -13,9 +13,9 @@ enum class PreviewLevel { Hidden, Sender, Full }
  * Everything the user can customise. Stored ONLY on this phone: the server never sees any of it.
  */
 data class AppSettings(
-    val theme: ThemeMode = ThemeMode.System,
+    val theme: ThemeMode = ThemeMode.Dark,
     val accent: Int = 0,                 // index into the accent palette
-    val layout: HomeLayout = HomeLayout.Grid,
+    val layout: HomeLayout = HomeLayout.List,
     val textSize: Int = 1,               // 0 small, 1 normal, 2 large
     val notifyMessages: Boolean = true,
     val notifyRequests: Boolean = true,

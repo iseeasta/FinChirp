@@ -58,6 +58,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.finchirp.app.MainViewModel
+import com.finchirp.app.Page
+import com.finchirp.app.data.PollRow
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.FilterChip
 import com.finchirp.app.data.MessageEntity
 import com.finchirp.app.data.Status
 
@@ -71,14 +77,14 @@ fun ChatScreen(vm: MainViewModel) {
     val state = rememberLazyListState()
     var draft by rememberSaveable { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
-    var confirmEnd by remember { mutableStateOf(false) }
+    var plus by remember { mutableStateOf(false) }
 
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) state.animateScrollToItem(messages.lastIndex)
         vm.markRead()
     }
 
-    if (chat == null) { // chat ended by the other side while open
+    if (chat == null) { // chat ended or we were removed while it was open
         Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("This chat is no longer available.")
@@ -95,27 +101,26 @@ fun ChatScreen(vm: MainViewModel) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = { vm.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-            Avatar(if (chat.waitingForPartner) "⏳" else chat.partnerEmoji, chat.partnerColor, 40.dp)
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    if (chat.waitingForPartner) "Waiting for someone" else (chat.partnerName ?: "Chat"),
-                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                if (!chat.waitingForPartner) {
-                    Text("@${chat.partnerUsername}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(Modifier.weight(1f).clickable { vm.openPage(Page.ChatInfo) }, verticalAlignment = Alignment.CenterVertically) {
+                Avatar(chat.emoji, chat.color, 40.dp)
+                Spacer(Modifier.width(10.dp))
+                Column {
+                    Text(chat.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val sub = when {
+                        chat.isGroup -> "${chat.memberCount} members"
+                        chat.waitingForPartner -> null
+                        else -> "@${chat.partnerUsername}"
+                    }
+                    if (sub != null) Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text("Chat info") }, onClick = { menu = false; vm.openPage(Page.ChatInfo) })
                     DropdownMenuItem(
                         text = { Text(if (chat.muted) "Unmute notifications" else "Mute notifications") },
                         onClick = { vm.setMuted(chat.roomId, !chat.muted); menu = false },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("End chat…", color = MaterialTheme.colorScheme.error) },
-                        onClick = { menu = false; confirmEnd = true },
                     )
                 }
             }
@@ -147,17 +152,50 @@ fun ChatScreen(vm: MainViewModel) {
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp),
         ) {
             items(messages, key = { it.id }) { m ->
-                Bubble(m, mine = m.senderId == ui.myId, onRetry = { vm.retry(m.id) })
+                val mine = m.senderId == ui.myId
+                val who = if (chat.isGroup && !mine) ui.people[m.senderId]?.displayName ?: "Member" else null
+                when (m.kind) {
+                    "announcement" -> AnnouncementCard(m, who ?: "You")
+                    "poll" -> PollCard(
+                        m, ui.polls[m.id], who, mine,
+                        canClose = mine || chat.isAdmin,
+                        onVote = { p, i -> vm.vote(p, i) },
+                        onClose = { p -> vm.closePoll(p) },
+                    )
+                    else -> Bubble(m, mine = mine, who = who, onRetry = { vm.retry(m.id) })
+                }
             }
         }
 
+        if (ui.announce) {
+            Text(
+                "📢 Announcement mode: this message is highlighted for everyone.",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+            )
+        }
         Row(
-            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 8.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
+            if (chat.isGroup) {
+                Box {
+                    IconButton(onClick = { plus = true }) { Icon(Icons.Default.Add, "More", tint = MaterialTheme.colorScheme.primary) }
+                    DropdownMenu(expanded = plus, onDismissRequest = { plus = false }) {
+                        DropdownMenuItem(text = { Text("Create poll") }, onClick = { plus = false; vm.openPage(Page.NewPoll) })
+                        if (chat.isAdmin) {
+                            DropdownMenuItem(
+                                text = { Text(if (ui.announce) "Cancel announcement" else "Post announcement") },
+                                onClick = { plus = false; vm.toggleAnnounce() },
+                            )
+                        }
+                    }
+                }
+            }
             OutlinedTextField(
                 value = draft,
-                onValueChange = { draft = it.take(4000) },
+                onValueChange = { draft = it.take(2000) },
                 placeholder = { Text("Message") },
                 shape = RoundedCornerShape(24.dp),
                 maxLines = 5,
@@ -170,20 +208,6 @@ fun ChatScreen(vm: MainViewModel) {
                 enabled = draft.isNotBlank(),
             ) { Icon(Icons.AutoMirrored.Filled.Send, "Send", tint = MaterialTheme.colorScheme.primary) }
         }
-    }
-
-    if (confirmEnd) {
-        AlertDialog(
-            onDismissRequest = { confirmEnd = false },
-            title = { Text("End this chat?") },
-            text = { Text("The conversation is deleted from the server for both of you. This can't be undone.") },
-            confirmButton = {
-                TextButton(onClick = { confirmEnd = false; vm.leaveChat(chat.roomId) }) {
-                    Text("End chat", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = { TextButton(onClick = { confirmEnd = false }) { Text("Cancel") } },
-        )
     }
 }
 
@@ -198,7 +222,7 @@ private fun ShareCodeButton(code: String) {
 }
 
 @Composable
-private fun Bubble(m: MessageEntity, mine: Boolean, onRetry: () -> Unit) {
+private fun Bubble(m: MessageEntity, mine: Boolean, who: String?, onRetry: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
         Surface(
@@ -210,6 +234,7 @@ private fun Bubble(m: MessageEntity, mine: Boolean, onRetry: () -> Unit) {
             ),
         ) {
             Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                if (who != null) Text(who, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = scheme.primary)
                 Text(m.body)
                 val meta = when (m.status) {
                     Status.PENDING -> "${formatTime(m.createdAt)}  …"
@@ -223,6 +248,78 @@ private fun Bubble(m: MessageEntity, mine: Boolean, onRetry: () -> Unit) {
                     color = if (m.status == Status.FAILED) scheme.error
                     else (if (mine) scheme.onPrimary else scheme.onSurfaceVariant).copy(alpha = 0.8f),
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AnnouncementCard(m: MessageEntity, who: String) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        color = scheme.primaryContainer,
+        shape = RoundedCornerShape(20.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Text("📢 Announcement from $who", style = MaterialTheme.typography.labelMedium, color = scheme.primary, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(6.dp))
+            Text(m.body)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                if (m.status == Status.PENDING) "${formatTime(m.createdAt)}  …" else if (m.status == Status.FAILED) "Failed to send" else formatTime(m.createdAt),
+                fontSize = 11.sp, color = scheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PollCard(
+    m: MessageEntity, poll: PollRow?, who: String?, mine: Boolean, canClose: Boolean,
+    onVote: (PollRow, Int) -> Unit, onClose: (PollRow) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(color = scheme.surfaceVariant, shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Column(Modifier.padding(16.dp)) {
+            Text(
+                "📊 Poll" + (if (who != null) " by $who" else "") + (if (poll?.closed == true) " · closed" else ""),
+                style = MaterialTheme.typography.labelMedium, color = scheme.primary, fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(m.body, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(10.dp))
+            if (poll == null) {
+                Text("Loading options…", color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            } else {
+                val total = poll.counts.sum()
+                poll.options.forEachIndexed { i, label ->
+                    val n = poll.counts.getOrElse(i) { 0 }
+                    val picked = i in poll.mine
+                    Column(
+                        Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(enabled = !poll.closed) { onVote(poll, i) }
+                            .padding(vertical = 4.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text((if (picked) "● " else "○ ") + label, modifier = Modifier.weight(1f), fontWeight = if (picked) FontWeight.SemiBold else FontWeight.Normal)
+                            Text("$n", color = scheme.onSurfaceVariant)
+                        }
+                        LinearProgressIndicator(
+                            progress = { if (total == 0) 0f else n.toFloat() / total },
+                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                            color = scheme.primary, trackColor = scheme.outline,
+                        )
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "$total vote${if (total == 1) "" else "s"}" + (if (poll.multi) " · multiple choice" else "") + " · not anonymous",
+                        style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant, modifier = Modifier.weight(1f),
+                    )
+                    if (canClose && !poll.closed) TextButton(onClick = { onClose(poll) }) { Text("Close poll") }
+                }
             }
         }
     }

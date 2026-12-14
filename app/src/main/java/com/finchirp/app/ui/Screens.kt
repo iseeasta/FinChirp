@@ -97,7 +97,14 @@ fun FinChirpApp(vm: MainViewModel) {
                 Stage.Main -> when (ui.page) {
                     Page.None -> HomeScreen(vm)
                     Page.Chat -> ChatScreen(vm)
-                    Page.Settings -> SettingsScreen(vm)
+                    Page.Settings, Page.Appearance -> AppearanceScreen(vm)
+                    Page.Notifications -> NotificationsScreen(vm)
+                    Page.Privacy -> PrivacyScreen(vm)
+                    Page.About -> AboutScreen(vm)
+                    Page.NewGroup -> GroupForm(vm, editing = false)
+                    Page.EditGroup -> GroupForm(vm, editing = true)
+                    Page.ChatInfo -> ChatInfoScreen(vm)
+                    Page.NewPoll -> PollForm(vm)
                     Page.EditProfile -> ProfileForm(
                         initial = ui.me, busy = ui.busy, title = "Edit profile",
                         submitLabel = "Save", onBack = { vm.back() },

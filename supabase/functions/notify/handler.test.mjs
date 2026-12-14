@@ -56,7 +56,7 @@ test("sends one generic data-only push to the OTHER member, never including mess
 
   const memberCall = calls.find((c) => c.url.includes("room_members"));
   assert.match(memberCall.url, new RegExp(`user_id=neq.${SENDER}`));
-  assert.match(calls.find((c) => c.url.includes("device_tokens")).url, new RegExp(`user_id=eq.${RECIP}`));
+  assert.match(calls.find((c) => c.url.includes("device_tokens")).url, new RegExp(`user_id=in\\.\\(${RECIP}\\)`));
 
   const fcm = calls.find((c) => c.url.includes("fcm.googleapis.com"));
   assert.match(fcm.url, /projects\/demo-proj\/messages:send/);
@@ -139,7 +139,7 @@ test("chat request: notifies the person asked, with no names or text", async () 
   const { handler, calls } = setup();
   const res = await handler(reqHook({ id: "r1", from_user: SENDER, to_user: RECIP, status: "pending" }));
   assert.deepEqual((await res.json()).results, { tok_re: "sent" });
-  assert.match(calls.find((c) => c.url.includes("device_tokens")).url, new RegExp(`user_id=eq.${RECIP}`));
+  assert.match(calls.find((c) => c.url.includes("device_tokens")).url, new RegExp(`user_id=in\\.\\(${RECIP}\\)`));
   assert.equal(calls.some((c) => c.url.includes("room_members")), false);
   const sent = JSON.parse(calls.find((c) => c.url.includes("fcm.googleapis.com")).init.body).message;
   assert.deepEqual(sent.data, { type: "chat_request" });
@@ -151,4 +151,19 @@ test("chat request: ignores non-pending and malformed records", async () => {
   assert.equal((await (await handler(reqHook({ from_user: SENDER, to_user: RECIP, status: "accepted" }))).json()).skipped, "not_pending");
   assert.equal((await handler(reqHook({ from_user: SENDER, to_user: "x&select=*", status: "pending" }))).status, 400);
   assert.equal(calls.length, 0);
+});
+
+test("group message: one push per device of EVERY other member, in one token lookup", async () => {
+  const R2 = "cccccccc-cccc-cccc-cccc-cccccccccccc";
+  const { handler, calls } = setup({
+    members: [{ user_id: RECIP }, { user_id: R2 }],
+    tokens: [{ token: "aaa111_member_one_device" }, { token: "bbb222_member_two_device" }],
+  });
+  const res = await handler(hook());
+  assert.equal(res.status, 200);
+  assert.equal(Object.keys((await res.json()).results).length, 2);
+  const lookups = calls.filter((c) => c.url.includes("device_tokens"));
+  assert.equal(lookups.length, 1);
+  assert.match(lookups[0].url, new RegExp(`user_id=in\\.\\(${RECIP},${R2}\\)`));
+  assert.equal(calls.filter((c) => c.url.includes("fcm.googleapis.com")).length, 2);
 });

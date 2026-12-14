@@ -45,6 +45,7 @@ data class RemoteMessage(
     @SerialName("sender_id") val senderId: String,
     val body: String,
     @SerialName("created_at") val createdAt: String,
+    val kind: String = "text",
 )
 
 /** sender_id is omitted on purpose: the database fills it from the JWT, so it can't be spoofed. */
@@ -53,6 +54,7 @@ data class InsertMessage(
     val id: String,
     @SerialName("room_id") val roomId: String,
     val body: String,
+    val kind: String = "text",
 )
 
 @Serializable
@@ -99,6 +101,12 @@ data class BlockRow(
 @Serializable
 data class ChatRow(
     @SerialName("room_id") val roomId: String,
+    val kind: String = "direct",
+    val name: String? = null,
+    @SerialName("avatar_emoji") val avatarEmoji: String? = null,
+    @SerialName("avatar_color") val avatarColor: Int? = null,
+    @SerialName("my_role") val myRole: String = "member",
+    @SerialName("member_count") val memberCount: Int = 2,
     val code: String? = null,
     @SerialName("code_expires_at") val codeExpiresAt: String? = null,
     @SerialName("partner_username") val partnerUsername: String? = null,
@@ -107,6 +115,45 @@ data class ChatRow(
     @SerialName("partner_avatar_color") val partnerColor: Int? = null,
     @SerialName("partner_bio") val partnerBio: String? = null,
     @SerialName("joined_at") val joinedAt: String,
+)
+
+@Serializable
+data class PersonRow(
+    @SerialName("user_id") val userId: String,
+    val username: String,
+    @SerialName("display_name") val displayName: String,
+    @SerialName("avatar_emoji") val emoji: String,
+    @SerialName("avatar_color") val color: Int,
+)
+
+@Serializable
+data class MemberInfo(
+    val username: String,
+    @SerialName("display_name") val displayName: String,
+    @SerialName("avatar_emoji") val emoji: String,
+    @SerialName("avatar_color") val color: Int,
+    val role: String,
+    @SerialName("is_me") val isMe: Boolean,
+)
+
+@Serializable
+data class ContactRow(
+    val username: String,
+    @SerialName("display_name") val displayName: String,
+    @SerialName("avatar_emoji") val emoji: String,
+    @SerialName("avatar_color") val color: Int,
+)
+
+@Serializable
+data class PollRow(
+    @SerialName("poll_id") val pollId: String,
+    @SerialName("message_id") val messageId: String,
+    val question: String,
+    val options: List<String>,
+    val multi: Boolean,
+    val closed: Boolean,
+    val counts: List<Int>,
+    val mine: List<Int>,
 )
 
 /** 4xx means the server understood and refused; retrying won't help. 401/408/429 are transient. */
@@ -127,7 +174,7 @@ class Repo(ctx: Context) {
     val prefs = Prefs(ctx)
     val settings = SettingsStore(ctx)
     private val db = Room.databaseBuilder(ctx, AppDb::class.java, "finchirp.db")
-        .addMigrations(MIGRATION_1_2)
+        .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
         .fallbackToDestructiveMigration() // v1 was the single-room prototype; it holds nothing worth keeping
         .build()
     private val dao = db.messages()
@@ -218,6 +265,78 @@ class Repo(ctx: Context) {
         chatDao.delete(roomId)
     }
 
+    // ───── groups ─────
+
+    suspend fun createGroup(name: String, emoji: String, color: Int): OpResult =
+        supabase.postgrest.rpc("create_group", buildJsonObject {
+            put("p_name", name); put("p_emoji", emoji); put("p_color", color)
+        }).decodeAs<OpResult>()
+
+    suspend fun updateGroup(room: String, name: String, emoji: String, color: Int): OpResult =
+        supabase.postgrest.rpc("update_group", buildJsonObject {
+            put("p_room", room); put("p_name", name); put("p_emoji", emoji); put("p_color", color)
+        }).decodeAs<OpResult>()
+
+    suspend fun listContacts(): List<ContactRow> = supabase.postgrest.rpc("list_contacts").decodeList<ContactRow>()
+
+    suspend fun listMembers(room: String): List<MemberInfo> =
+        supabase.postgrest.rpc("list_group_members", buildJsonObject { put("p_room", room) }).decodeList<MemberInfo>()
+
+    suspend fun addMember(room: String, username: String): OpResult =
+        supabase.postgrest.rpc("add_group_member", buildJsonObject { put("p_room", room); put("p_username", username) }).decodeAs<OpResult>()
+
+    suspend fun removeMember(room: String, username: String): OpResult =
+        supabase.postgrest.rpc("remove_group_member", buildJsonObject { put("p_room", room); put("p_username", username) }).decodeAs<OpResult>()
+
+    suspend fun setRole(room: String, username: String, role: String): OpResult =
+        supabase.postgrest.rpc("set_member_role", buildJsonObject {
+            put("p_room", room); put("p_username", username); put("p_role", role)
+        }).decodeAs<OpResult>()
+
+    /** Admin only: deletes the group for everyone. */
+    suspend fun endGroup(room: String) {
+        supabase.postgrest.rpc("end_group", buildJsonObject { put("p_room", room) })
+        dao.deleteRoom(room)
+        chatDao.delete(room)
+    }
+
+    /** Profiles of everyone I share a chat with (RLS), keyed by user id, so group bubbles can show names. */
+    suspend fun fetchPeople(): Map<String, PersonRow> =
+        supabase.postgrest.from("profiles")
+            .select(Columns.list("user_id", "username", "display_name", "avatar_emoji", "avatar_color"))
+            .decodeList<PersonRow>().associateBy { it.userId }
+
+    // ───── polls ─────
+
+    suspend fun createPoll(room: String, question: String, options: List<String>, multi: Boolean): OpResult =
+        supabase.postgrest.rpc("create_poll", buildJsonObject {
+            put("p_id", UUID.randomUUID().toString())
+            put("p_room", room)
+            put("p_question", question)
+            put("p_options", kotlinx.serialization.json.JsonArray(options.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+            put("p_multi", multi)
+        }).decodeAs<OpResult>()
+
+    suspend fun votePoll(poll: String, choices: List<Int>): OpResult =
+        supabase.postgrest.rpc("vote_poll", buildJsonObject {
+            put("p_poll", poll)
+            put("p_options", kotlinx.serialization.json.JsonArray(choices.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+        }).decodeAs<OpResult>()
+
+    suspend fun closePoll(poll: String): OpResult =
+        supabase.postgrest.rpc("close_poll", buildJsonObject { put("p_poll", poll) }).decodeAs<OpResult>()
+
+    suspend fun getPolls(room: String): List<PollRow> =
+        supabase.postgrest.rpc("get_polls", buildJsonObject { put("p_room", room) }).decodeList<PollRow>()
+
+    // ───── recent searches (phone only) ─────
+
+    fun rememberSearch(q: String) {
+        prefs.recentSearches = (listOf(q) + prefs.recentSearches.filter { it != q }).take(8)
+    }
+
+    fun clearSearches() { prefs.recentSearches = emptyList() }
+
     /** Merges the server's chat list into the local table, keeping the phone-only fields (lastReadAt, muted). */
     suspend fun refreshChats() {
         val remote = supabase.postgrest.rpc("list_chats").decodeList<ChatRow>()
@@ -237,8 +356,14 @@ class Repo(ctx: Context) {
                     codeExpiresAt = r.codeExpiresAt?.let { millis(it) },
                     joinedAt = millis(r.joinedAt),
                     // a chat we have never seen starts "read up to now" so history from before doesn't spam badges
-                    lastReadAt = old?.lastReadAt ?: if (old == null && prefs.cursor == 0L) now else 0L,
+                    lastReadAt = old?.lastReadAt ?: if (prefs.cursor == 0L) now else 0L,
                     muted = old?.muted ?: false,
+                    kind = r.kind,
+                    groupName = r.name,
+                    groupEmoji = r.avatarEmoji,
+                    groupColor = r.avatarColor ?: 0,
+                    myRole = r.myRole,
+                    memberCount = r.memberCount,
                 )
             )
         }
@@ -275,7 +400,7 @@ class Repo(ctx: Context) {
     suspend fun pendingCount(): Int = dao.pendingCount()
 
     /** Step 1 of sending: durable local write. After this returns the message cannot be lost. */
-    suspend fun enqueue(roomId: String, text: String) {
+    suspend fun enqueue(roomId: String, text: String, kind: String = "text") {
         dao.insertLocal(
             MessageEntity(
                 id = UUID.randomUUID().toString(),
@@ -284,6 +409,7 @@ class Repo(ctx: Context) {
                 body = text,
                 createdAt = System.currentTimeMillis(),
                 status = Status.PENDING,
+                kind = kind,
             )
         )
     }
@@ -307,7 +433,7 @@ class Repo(ctx: Context) {
         for (m in dao.pendingAll()) {
             try {
                 // Client-generated id + ignoreDuplicates => retrying is always safe.
-                supabase.postgrest.from("messages").upsert(InsertMessage(m.id, m.roomId, m.body)) {
+                supabase.postgrest.from("messages").upsert(InsertMessage(m.id, m.roomId, m.body, m.kind)) {
                     onConflict = "id"
                     ignoreDuplicates = true
                 }
@@ -345,7 +471,7 @@ class Repo(ctx: Context) {
             if (batch.isEmpty()) return
 
             dao.upsertRemote(batch.map {
-                MessageEntity(it.id, it.roomId, it.senderId, it.body, millis(it.createdAt), Status.SENT)
+                MessageEntity(it.id, it.roomId, it.senderId, it.body, millis(it.createdAt), Status.SENT, it.kind)
             })
             val newest = millis(batch.last().createdAt)
             if (newest > prefs.cursor) prefs.cursor = newest

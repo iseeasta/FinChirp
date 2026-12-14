@@ -80,17 +80,20 @@ private fun HourStepper(label: String, hour: Int, onChange: (Int) -> Unit) {
 }
 
 @Composable
-fun SettingsScreen(vm: MainViewModel) {
-    val s by vm.settings.collectAsStateWithLifecycle()
-    val ui by vm.ui.collectAsStateWithLifecycle()
-    val ctx = LocalContext.current
-
+private fun SettingsPage(title: String, vm: MainViewModel, content: @Composable () -> Unit) {
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader("Settings", onBack = { vm.back() })
-        Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
-        ) {
-            SectionLabel("Appearance")
+        ScreenHeader(title, onBack = { vm.back() })
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+            content()
+            Spacer(Modifier.height(24.dp).navigationBarsPadding())
+        }
+    }
+}
+
+@Composable
+fun AppearanceScreen(vm: MainViewModel) {
+    val s by vm.settings.collectAsStateWithLifecycle()
+    SettingsPage("Appearance", vm) {
             Text("Theme", style = MaterialTheme.typography.labelLarge)
             Spacer(Modifier.height(6.dp))
             ChipRow(
@@ -125,7 +128,14 @@ fun SettingsScreen(vm: MainViewModel) {
                 vm.updateSettings { it.copy(textSize = v) }
             }
 
-            SectionLabel("Notifications")
+    }
+}
+
+@Composable
+fun NotificationsScreen(vm: MainViewModel) {
+    val s by vm.settings.collectAsStateWithLifecycle()
+    val ctx = LocalContext.current
+    SettingsPage("Notifications", vm) {
             SwitchRow("New messages", null, s.notifyMessages) { v -> vm.updateSettings { it.copy(notifyMessages = v) } }
             SwitchRow("Chat requests", null, s.notifyRequests) { v -> vm.updateSettings { it.copy(notifyRequests = v) } }
             Spacer(Modifier.height(8.dp))
@@ -169,10 +179,37 @@ fun SettingsScreen(vm: MainViewModel) {
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Allow or block notifications") }
 
-            SectionLabel("Privacy")
-            OutlinedButton(onClick = { vm.openPage(Page.Blocked) }, modifier = Modifier.fillMaxWidth()) { Text("Blocked people") }
+    }
+}
 
-            SectionLabel("About your data")
+@Composable
+fun PrivacyScreen(vm: MainViewModel) {
+    val ui by vm.ui.collectAsStateWithLifecycle()
+    SettingsPage("Privacy & security", vm) {
+        SectionLabel("Who can find you")
+        SwitchRow(
+            "Findable by username",
+            "Off = nobody can find you in search. People can still reach you with an invite code or by adding you to a group if you're already their contact.",
+            ui.me?.discoverable ?: true,
+        ) { v -> vm.setDiscoverable(v) }
+        SectionLabel("Blocked")
+        OutlinedButton(onClick = { vm.openPage(Page.Blocked) }, modifier = Modifier.fillMaxWidth()) { Text("Blocked people") }
+        SectionLabel("Coming later")
+        Text(
+            "App lock, screenshot privacy, end-to-end encryption, device management and backups are not built yet. " +
+                "Until end-to-end encryption exists, messages are protected in transit and by access rules, " +
+                "but the server operator could read them.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+fun AboutScreen(vm: MainViewModel) {
+    val ui by vm.ui.collectAsStateWithLifecycle()
+    SettingsPage("About", vm) {
+        SectionLabel("Your data")
             Text(
                 "On the server: your username, display name, avatar, bio, and chat messages (deleted for both of " +
                     "you when a chat ends). On this phone only: theme, accent, layout, text size, notification " +
@@ -186,7 +223,5 @@ fun SettingsScreen(vm: MainViewModel) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Spacer(Modifier.height(24.dp).navigationBarsPadding())
-        }
     }
 }

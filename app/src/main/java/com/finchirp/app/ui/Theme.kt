@@ -18,12 +18,12 @@ import com.finchirp.app.data.ThemeMode
 class Accent(val name: String, val color: Color)
 
 val Accents = listOf(
-    Accent("Ember", Color(0xFFE0453A)),
-    Accent("Violet", Color(0xFF8E6CF0)),
-    Accent("Ocean", Color(0xFF2F80ED)),
+    Accent("Violet", Color(0xFF9B7BF0)),
+    Accent("Ocean", Color(0xFF3F8CF0)),
+    Accent("Rose", Color(0xFFE0559C)),
     Accent("Forest", Color(0xFF2E9E6B)),
     Accent("Amber", Color(0xFFE59A12)),
-    Accent("Rose", Color(0xFFE0559C)),
+    Accent("Ember", Color(0xFFE0453A)),
 )
 
 /** 12 avatar backgrounds; the index (0..11) is what is stored on the server. */
@@ -64,13 +64,13 @@ fun FinChirpTheme(s: AppSettings, content: @Composable () -> Unit) {
             onPrimary = Color.White,
             primaryContainer = accent.copy(alpha = 0.22f),
             onPrimaryContainer = Color(0xFFF2F2F2),
-            background = if (black) Color.Black else Color(0xFF121212),
+            background = if (black) Color.Black else Color(0xFF0E0D15),
             onBackground = Color(0xFFF2F2F2),
-            surface = if (black) Color.Black else Color(0xFF121212),
+            surface = if (black) Color.Black else Color(0xFF0E0D15),
             onSurface = Color(0xFFF2F2F2),
-            surfaceVariant = if (black) Color(0xFF161616) else Color(0xFF1F1F1F),
-            onSurfaceVariant = Color(0xFFA6A6A6),
-            outline = Color(0xFF333333),
+            surfaceVariant = if (black) Color(0xFF15131C) else Color(0xFF1A1925),
+            onSurfaceVariant = Color(0xFF9A97A8),
+            outline = Color(0xFF2A2838),
             error = Color(0xFFFF8A80),
         )
     } else {

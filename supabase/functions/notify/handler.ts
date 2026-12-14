@@ -124,7 +124,7 @@ export function createHandler(deps: Deps) {
     if (payload?.type !== "INSERT" || !payload?.record) return json({ skipped: "not_an_insert" });
 
     const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    let recipientId: string;
+    let recipientIds: string[];
     let data: Record<string, string>;
     let collapseKey: string;
 
@@ -133,12 +133,12 @@ export function createHandler(deps: Deps) {
       const senderId: string = payload.record.sender_id;
       if (!uuid.test(roomId ?? "") || !uuid.test(senderId ?? "")) return json({ error: "bad_record" }, 400);
 
-      // recipient = the other member of the room
+      // recipients = every other member of the room (one person in a direct chat, many in a group)
       const mRes = await rest(`room_members?room_id=eq.${roomId}&user_id=neq.${senderId}&select=user_id`);
       if (!mRes.ok) return json({ error: "members_lookup_failed" }, 500);
       const recipients: { user_id: string }[] = await mRes.json();
       if (recipients.length === 0) return json({ skipped: "no_recipient" });
-      recipientId = recipients[0].user_id;
+      recipientIds = recipients.map((r) => r.user_id).filter((id) => uuid.test(id));
       // room_id is an opaque id, not content: it lets the phone honour per-chat mute and open the right chat.
       data = { type: "new_message", room_id: roomId };
       collapseKey = `msg_${roomId}`;
@@ -146,14 +146,14 @@ export function createHandler(deps: Deps) {
       if (payload.record.status !== "pending") return json({ skipped: "not_pending" });
       const to: string = payload.record.to_user;
       if (!uuid.test(to ?? "")) return json({ error: "bad_record" }, 400);
-      recipientId = to;
+      recipientIds = [to];
       data = { type: "chat_request" };
       collapseKey = "chat_request";
     } else {
       return json({ skipped: "unsupported_table" });
     }
 
-    const tRes = await rest(`device_tokens?user_id=eq.${recipientId}&select=token`);
+    const tRes = await rest(`device_tokens?user_id=in.(${recipientIds.join(",")})&select=token`);
     if (!tRes.ok) return json({ error: "token_lookup_failed" }, 500);
     const tokens: { token: string }[] = await tRes.json();
     if (tokens.length === 0) return json({ skipped: "recipient_has_no_token" });

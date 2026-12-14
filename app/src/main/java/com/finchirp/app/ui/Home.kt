@@ -4,6 +4,8 @@ package com.finchirp.app.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
@@ -26,6 +29,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Face
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Notifications
@@ -35,6 +42,10 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -64,6 +75,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.finchirp.app.ChatItem
+import com.finchirp.app.data.ChatEntity
+import com.finchirp.app.ChatFilter
 import com.finchirp.app.MainViewModel
 import com.finchirp.app.Page
 import com.finchirp.app.Tab
@@ -77,16 +90,32 @@ fun HomeScreen(vm: MainViewModel) {
     val badge by vm.requestBadge.collectAsStateWithLifecycle()
     val chats by vm.chats.collectAsStateWithLifecycle()
     val unreadTotal = chats.sumOf { it.unread }
+    var fabMenu by remember { mutableStateOf(false) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        floatingActionButton = {
+            if (ui.tab == Tab.Chats) {
+                Box {
+                    FloatingActionButton(
+                        onClick = { fabMenu = true },
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.primary,
+                        shape = RoundedCornerShape(20.dp),
+                    ) { Icon(Icons.Default.Edit, "New") }
+                    DropdownMenu(expanded = fabMenu, onDismissRequest = { fabMenu = false }) {
+                        DropdownMenuItem(text = { Text("New group") }, onClick = { fabMenu = false; vm.openPage(Page.NewGroup) })
+                        DropdownMenuItem(text = { Text("Invite code") }, onClick = { fabMenu = false; vm.openPage(Page.Invite) })
+                        DropdownMenuItem(text = { Text("Find people") }, onClick = { fabMenu = false; vm.selectTab(Tab.Search) })
+                    }
+                }
+            }
+        },
         bottomBar = {
             NavigationBar(containerColor = MaterialTheme.colorScheme.background) {
                 NavigationBarItem(
                     selected = ui.tab == Tab.Chats, onClick = { vm.selectTab(Tab.Chats) },
-                    icon = {
-                        BadgedBox(badge = { if (unreadTotal > 0) Badge() }) { Icon(Icons.Default.Email, "Chats") }
-                    },
+                    icon = { BadgedBox(badge = { if (unreadTotal > 0) Badge() }) { Icon(Icons.Default.Email, "Chats") } },
                     label = { Text("Chats") },
                 )
                 NavigationBarItem(
@@ -95,9 +124,7 @@ fun HomeScreen(vm: MainViewModel) {
                 )
                 NavigationBarItem(
                     selected = ui.tab == Tab.Requests, onClick = { vm.selectTab(Tab.Requests) },
-                    icon = {
-                        BadgedBox(badge = { if (badge > 0) Badge { Text("$badge") } }) { Icon(Icons.Default.Notifications, "Requests") }
-                    },
+                    icon = { BadgedBox(badge = { if (badge > 0) Badge { Text("$badge") } }) { Icon(Icons.Default.Notifications, "Requests") } },
                     label = { Text("Requests") },
                 )
                 NavigationBarItem(
@@ -120,23 +147,55 @@ fun HomeScreen(vm: MainViewModel) {
 
 // ───────────────────────── chats ─────────────────────────
 
+private val ChatEntity.subtitle: String
+    get() = when {
+        isGroup -> "$memberCount members"
+        waitingForPartner -> "Code ${code ?: ""}"
+        else -> "@$partnerUsername"
+    }
+
 @Composable
 private fun ChatsTab(vm: MainViewModel, chats: List<ChatItem>) {
     val settings by vm.settings.collectAsStateWithLifecycle()
+    val ui by vm.ui.collectAsStateWithLifecycle()
+    val shown = when (ui.filter) {
+        ChatFilter.All -> chats
+        ChatFilter.Unread -> chats.filter { it.unread > 0 }
+        ChatFilter.Groups -> chats.filter { it.chat.isGroup }
+        ChatFilter.Direct -> chats.filter { !it.chat.isGroup }
+    }
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("Chats", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            IconButton(onClick = { vm.openPage(Page.Invite) }) { Icon(Icons.Default.Add, "Invite code") }
+            IconButton(onClick = { vm.selectTab(Tab.Search) }) { Icon(Icons.Default.Search, "Search") }
         }
-        if (chats.isEmpty()) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val unread = chats.count { it.unread > 0 }
+            listOf(
+                ChatFilter.All to "All ${chats.size}",
+                ChatFilter.Unread to "Unread $unread",
+                ChatFilter.Groups to "Groups",
+                ChatFilter.Direct to "Contacts",
+            ).forEach { (f, label) ->
+                FilterChip(
+                    selected = ui.filter == f, onClick = { vm.setFilter(f) }, label = { Text(label) },
+                    shape = RoundedCornerShape(20.dp),
+                )
+            }
+        }
+        if (shown.isEmpty()) {
             Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("No chats yet", style = MaterialTheme.typography.titleMedium)
+                Text(if (chats.isEmpty()) "No chats yet" else "Nothing here", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Find someone by username in Search, or tap + to share an invite code.",
+                    if (chats.isEmpty()) "Find someone by username in Search, or tap the pencil to start a group or share an invite code."
+                    else "No chats match this filter.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -148,15 +207,11 @@ private fun ChatsTab(vm: MainViewModel, chats: List<ChatItem>) {
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                items(chats, key = { it.chat.roomId }) { ChatCard(it) { vm.openChat(it.chat.roomId) } }
+                items(shown, key = { it.chat.roomId }) { ChatCard(it) { vm.openChat(it.chat.roomId) } }
             }
         } else {
-            LazyColumn(
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                items(chats, key = { it.chat.roomId }) { ChatRowItem(it) { vm.openChat(it.chat.roomId) } }
+            LazyColumn(contentPadding = PaddingValues(vertical = 4.dp), modifier = Modifier.fillMaxSize()) {
+                items(shown, key = { it.chat.roomId }) { ChatRowItem(it) { vm.openChat(it.chat.roomId) } }
             }
         }
     }
@@ -166,7 +221,7 @@ private fun ChatsTab(vm: MainViewModel, chats: List<ChatItem>) {
 @Composable
 private fun ChatCard(item: ChatItem, onClick: () -> Unit) {
     val c = item.chat
-    val tint = avatarColor(c.partnerColor)
+    val tint = avatarColor(c.color)
     val lines = if (c.waitingForPartner) 2 else 2 + (c.roomId.hashCode().and(0x7fffffff) % 3) * 2
     Card(
         onClick = onClick,
@@ -176,7 +231,7 @@ private fun ChatCard(item: ChatItem, onClick: () -> Unit) {
     ) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Avatar(if (c.waitingForPartner) "⏳" else c.partnerEmoji, c.partnerColor, 44.dp)
+                Avatar(c.emoji, c.color, 44.dp)
                 Spacer(Modifier.weight(1f))
                 if (c.muted) Text("muted", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (item.unread > 0) {
@@ -185,18 +240,8 @@ private fun ChatCard(item: ChatItem, onClick: () -> Unit) {
                 }
             }
             Spacer(Modifier.height(12.dp))
-            Text(
-                if (c.waitingForPartner) "Waiting for someone" else (c.partnerName ?: "Chat"),
-                fontWeight = FontWeight.SemiBold,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                if (c.waitingForPartner) "Code ${c.code ?: ""}" else "@${c.partnerUsername}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+            Text(c.title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(c.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(8.dp))
             Text(
                 item.lastBody ?: if (c.waitingForPartner) "Share the code to start chatting." else "Say hi.",
@@ -210,28 +255,26 @@ private fun ChatCard(item: ChatItem, onClick: () -> Unit) {
 @Composable
 private fun ChatRowItem(item: ChatItem, onClick: () -> Unit) {
     val c = item.chat
-    Card(
-        onClick = onClick,
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        modifier = Modifier.fillMaxWidth(),
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Avatar(if (c.waitingForPartner) "⏳" else c.partnerEmoji, c.partnerColor, 48.dp)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    if (c.waitingForPartner) "Waiting for someone" else (c.partnerName ?: "Chat"),
-                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    item.lastBody ?: if (c.waitingForPartner) "Code ${c.code ?: ""}" else "@${c.partnerUsername}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (item.unread > 0) UnreadPill(item.unread)
+        Avatar(c.emoji, c.color, 52.dp)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(c.title, fontWeight = if (item.unread > 0) FontWeight.Bold else FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                item.lastBody ?: c.subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Column(horizontalAlignment = Alignment.End) {
+            Text(formatTime(item.lastAt), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(4.dp))
+            if (item.unread > 0) UnreadPill(item.unread) else if (c.muted) Text("muted", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -252,11 +295,11 @@ private fun UnreadPill(n: Int) {
 private fun SearchTab(vm: MainViewModel) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 16.dp)) {
-        Text("Find people", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 12.dp))
+        Text("Search", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 12.dp))
         OutlinedTextField(
             value = ui.query,
             onValueChange = { vm.setQuery(it) },
-            placeholder = { Text("username") },
+            placeholder = { Text("Search a username") },
             prefix = { Text("@") },
             singleLine = true,
             shape = RoundedCornerShape(28.dp),
@@ -268,15 +311,59 @@ private fun SearchTab(vm: MainViewModel) {
         Spacer(Modifier.height(8.dp))
         val results = ui.results
         when {
-            results == null -> Text(
-                "Type the start of a username (3+ characters). People can switch off being findable, so an empty result doesn't mean someone doesn't exist.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(8.dp),
-            )
+            results == null -> LazyColumn(contentPadding = PaddingValues(vertical = 8.dp)) {
+                if (ui.recent.isNotEmpty()) {
+                    item {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Recent searches", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { vm.clearRecent() }) { Text("Clear") }
+                        }
+                    }
+                    items(ui.recent, key = { it }) { q ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { vm.searchFor(q) }.padding(vertical = 12.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Default.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.width(14.dp))
+                            Text("@$q")
+                        }
+                    }
+                }
+                item {
+                    Text("Quick links", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        QuickTile("Contacts", Icons.Default.Person, Modifier.weight(1f)) { vm.setFilter(ChatFilter.Direct) }
+                        QuickTile("Groups", Icons.Default.Face, Modifier.weight(1f)) { vm.setFilter(ChatFilter.Groups) }
+                    }
+                    Text(
+                        "Type the start of a username (3+ characters). People can switch off being findable, so an empty result doesn't mean someone doesn't exist.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 20.dp),
+                    )
+                }
+            }
             results.isEmpty() -> Text("No one found.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
             else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
                 items(results, key = { it.username }) { hit -> HitCard(hit, ui.busy, onRequest = { vm.sendRequest(hit.username) }) }
             }
+        }
+    }
+}
+
+@Composable
+private fun QuickTile(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier, onClick: () -> Unit) {
+    Card(
+        onClick = onClick,
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        modifier = modifier,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.height(6.dp))
+            Text(label, style = MaterialTheme.typography.labelLarge)
         }
     }
 }
@@ -333,7 +420,21 @@ private fun RequestsTab(vm: MainViewModel) {
     ) {
         item { Text("Requests", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp, top = 12.dp)) }
         if (ui.requests.isEmpty()) {
-            item { Text("Nothing pending.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp)) }
+            item {
+                Column(Modifier.fillMaxWidth().padding(top = 64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant).padding(32.dp),
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(Icons.Default.Person, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.height(56.dp).width(56.dp)) }
+                    Spacer(Modifier.height(16.dp))
+                    Text("No pending requests", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "When someone asks to chat, it will appear here.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
         if (incoming.isNotEmpty()) {
             item { SectionLabel("Wants to chat with you") }
@@ -369,30 +470,55 @@ private fun MeTab(vm: MainViewModel) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     val me = ui.me ?: return
     Column(
-        Modifier.fillMaxSize().statusBarsPadding().padding(24.dp),
+        Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Spacer(Modifier.height(24.dp))
-        Avatar(me.emoji, me.color, 112.dp)
-        Spacer(Modifier.height(16.dp))
-        Text(me.displayName, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(12.dp))
+        Avatar(me.emoji, me.color, 96.dp)
+        Spacer(Modifier.height(12.dp))
+        Text(me.displayName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         Text("@${me.username}", color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (me.bio.isNotBlank()) {
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(6.dp))
             Text(me.bio, style = MaterialTheme.typography.bodyMedium)
         }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            if (me.discoverable) "Findable by username" else "Hidden from search",
-            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(28.dp))
-        Button(onClick = { vm.openPage(Page.EditProfile) }, modifier = Modifier.fillMaxWidth()) { Text("Edit profile") }
-        Spacer(Modifier.height(10.dp))
-        OutlinedButton(onClick = { vm.openPage(Page.Settings) }, modifier = Modifier.fillMaxWidth()) {
-            Icon(Icons.Default.Settings, null)
+        Spacer(Modifier.height(16.dp))
+        OutlinedButton(onClick = { vm.openPage(Page.EditProfile) }, shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Default.Edit, null)
             Spacer(Modifier.width(8.dp))
-            Text("Settings")
+            Text("Edit profile")
+        }
+        Spacer(Modifier.height(20.dp))
+        MenuCard {
+            MenuRow(Icons.Default.Search, "Findability", if (me.discoverable) "Findable by username" else "Hidden from search") { vm.openPage(Page.Privacy) }
+            MenuRow(Icons.Default.Settings, "Appearance", "Theme, colour, layout, text size") { vm.openPage(Page.Appearance) }
+            MenuRow(Icons.Default.Notifications, "Notifications", "Messages, previews, quiet hours") { vm.openPage(Page.Notifications) }
+            MenuRow(Icons.Default.Lock, "Privacy & security", "Blocked people, who can find you") { vm.openPage(Page.Privacy) }
+            MenuRow(Icons.Default.Info, "About", "Your data, version") { vm.openPage(Page.About) }
+        }
+    }
+}
+
+@Composable
+fun MenuCard(content: @Composable () -> Unit) {
+    Card(
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        modifier = Modifier.fillMaxWidth(),
+    ) { Column(Modifier.padding(vertical = 6.dp)) { content() } }
+}
+
+@Composable
+fun MenuRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String?, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier.clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(8.dp),
+            contentAlignment = Alignment.Center,
+        ) { Icon(icon, null, tint = MaterialTheme.colorScheme.primary) }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.Medium)
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

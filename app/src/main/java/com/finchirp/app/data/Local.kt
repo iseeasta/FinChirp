@@ -1,6 +1,7 @@
 package com.finchirp.app.data
 
 import android.content.Context
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -32,6 +33,8 @@ data class MessageEntity(
     /** epoch millis: local clock while pending, replaced by server time once pulled */
     val createdAt: Long,
     val status: Int,
+    /** text | announcement | poll */
+    @ColumnInfo(defaultValue = "'text'") val kind: String = "text",
 )
 
 /**
@@ -51,8 +54,20 @@ data class ChatEntity(
     val joinedAt: Long,
     val lastReadAt: Long,
     val muted: Boolean,
+    /** direct | group */
+    @ColumnInfo(defaultValue = "'direct'") val kind: String = "direct",
+    val groupName: String? = null,
+    val groupEmoji: String? = null,
+    @ColumnInfo(defaultValue = "0") val groupColor: Int = 0,
+    @ColumnInfo(defaultValue = "'member'") val myRole: String = "member",
+    @ColumnInfo(defaultValue = "2") val memberCount: Int = 2,
 ) {
-    val waitingForPartner: Boolean get() = partnerUsername == null
+    val isGroup: Boolean get() = kind == "group"
+    val waitingForPartner: Boolean get() = !isGroup && partnerUsername == null
+    val title: String get() = if (isGroup) (groupName ?: "Group") else if (waitingForPartner) "Waiting for someone" else (partnerName ?: "Chat")
+    val emoji: String? get() = if (isGroup) groupEmoji ?: "👥" else if (waitingForPartner) "⏳" else partnerEmoji
+    val color: Int get() = if (isGroup) groupColor else partnerColor
+    val isAdmin: Boolean get() = myRole == "admin"
 }
 
 data class LastMessage(
@@ -151,7 +166,7 @@ interface ChatDao {
     suspend fun setMuted(id: String, muted: Boolean)
 }
 
-@Database(entities = [MessageEntity::class, ChatEntity::class], version = 2, exportSchema = false)
+@Database(entities = [MessageEntity::class, ChatEntity::class], version = 3, exportSchema = false)
 abstract class AppDb : RoomDatabase() {
     abstract fun messages(): MessageDao
     abstract fun chats(): ChatDao
@@ -165,6 +180,18 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
                 "`code` TEXT, `codeExpiresAt` INTEGER, `joinedAt` INTEGER NOT NULL, `lastReadAt` INTEGER NOT NULL, " +
                 "`muted` INTEGER NOT NULL, PRIMARY KEY(`roomId`))"
         )
+    }
+}
+
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE messages ADD COLUMN kind TEXT NOT NULL DEFAULT 'text'")
+        db.execSQL("ALTER TABLE chats ADD COLUMN kind TEXT NOT NULL DEFAULT 'direct'")
+        db.execSQL("ALTER TABLE chats ADD COLUMN groupName TEXT")
+        db.execSQL("ALTER TABLE chats ADD COLUMN groupEmoji TEXT")
+        db.execSQL("ALTER TABLE chats ADD COLUMN groupColor INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE chats ADD COLUMN myRole TEXT NOT NULL DEFAULT 'member'")
+        db.execSQL("ALTER TABLE chats ADD COLUMN memberCount INTEGER NOT NULL DEFAULT 2")
     }
 }
 
@@ -204,6 +231,11 @@ class Prefs(ctx: Context) {
     var cursor: Long
         get() = sp.getLong("cursor", 0L)
         set(v) = sp.edit().putLong("cursor", v).apply()
+
+    /** newest first, phone-only */
+    var recentSearches: List<String>
+        get() = str("recent")?.split("\n")?.filter { it.isNotBlank() } ?: emptyList()
+        set(v) = put("recent", v.joinToString("\n"))
 
     fun clear() = sp.edit().clear().apply()
 }

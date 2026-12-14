@@ -6,6 +6,10 @@ import android.net.Network
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.finchirp.app.data.BlockRow
+import com.finchirp.app.data.ContactRow
+import com.finchirp.app.data.MemberInfo
+import com.finchirp.app.data.PersonRow
+import com.finchirp.app.data.PollRow
 import com.finchirp.app.data.ChatEntity
 import com.finchirp.app.data.MessageEntity
 import com.finchirp.app.data.MyProfile
@@ -40,7 +44,11 @@ import kotlinx.coroutines.withContext
 
 enum class Stage { Loading, SessionLost, NeedProfile, Main }
 enum class Tab { Chats, Search, Requests, Me }
-enum class Page { None, Chat, Settings, EditProfile, Blocked, Invite }
+enum class Page {
+    None, Chat, Settings, EditProfile, Blocked, Invite,
+    Appearance, Notifications, Privacy, About, NewGroup, EditGroup, ChatInfo, NewPoll,
+}
+enum class ChatFilter { All, Unread, Groups, Direct }
 
 data class ChatItem(val chat: ChatEntity, val lastBody: String?, val lastAt: Long, val unread: Int)
 
@@ -59,6 +67,13 @@ data class UiState(
     val query: String = "",
     val results: List<SearchHit>? = null, // null = nothing searched yet
     val inviteCode: String? = null,
+    val filter: ChatFilter = ChatFilter.All,
+    val people: Map<String, PersonRow> = emptyMap(),
+    val members: List<MemberInfo> = emptyList(),
+    val contacts: List<ContactRow> = emptyList(),
+    val polls: Map<String, PollRow> = emptyMap(), // keyed by the poll's message id
+    val recent: List<String> = emptyList(),
+    val announce: Boolean = false,
 )
 
 private val USERNAME = Regex("^[a-z0-9_]{3,20}$")
@@ -122,7 +137,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (_ui.value.stage == Stage.Main) {
             Push.registerCurrentToken(theApp)
             ensureRealtime()
-            viewModelScope.launch { syncIfPossible(); refreshRequests() }
+            viewModelScope.launch { syncIfPossible(); refreshRequests(); refreshPeople(); refreshPolls() }
         }
     }
 
@@ -166,6 +181,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         ensureRealtime()
         syncIfPossible()
         refreshRequests()
+        _ui.update { it.copy(recent = prefs.recentSearches) }
     }
 
     // ───── profile ─────
@@ -191,6 +207,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         refreshChatsQuiet()
     }
 
+    fun setDiscoverable(v: Boolean) = launchBusy {
+        val me = _ui.value.me ?: return@launchBusy
+        val next = me.copy(discoverable = v)
+        val res = repo.saveProfile(next)
+        if (!res.ok) return@launchBusy fail(profileError(res))
+        _ui.update { it.copy(me = next) }
+    }
+
     private fun validate(p: MyProfile, checkUsername: Boolean): String? = when {
         checkUsername && !USERNAME.matches(p.username) -> "Username: 3–20 characters, a-z, 0-9 and _ only."
         p.displayName.trim().isEmpty() -> "Enter a display name."
@@ -213,9 +237,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openChat(roomId: String) {
-        _ui.update { it.copy(page = Page.Chat, roomId = roomId, error = null) }
+        _ui.update { it.copy(page = Page.Chat, roomId = roomId, error = null, polls = emptyMap(), announce = false, members = emptyList()) }
         Notifier.clearRoom(theApp, roomId)
+        viewModelScope.launch { refreshPeople(); refreshPolls() }
     }
+
+    fun setFilter(f: ChatFilter) = _ui.update { it.copy(filter = f, tab = Tab.Chats) }
 
     fun openFromNotification(roomId: String?) {
         if (_ui.value.stage != Stage.Main) return
@@ -224,14 +251,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openPage(p: Page) {
         _ui.update { it.copy(page = p, error = null) }
-        if (p == Page.Blocked) viewModelScope.launch { runCatching { refreshBlocks() } }
+        when (p) {
+            Page.Blocked -> viewModelScope.launch { runCatching { refreshBlocks() } }
+            Page.ChatInfo -> viewModelScope.launch { runCatching { loadMembers() } }
+            else -> {}
+        }
     }
 
     fun back() {
         _ui.update {
             when (it.page) {
                 Page.Chat -> it.copy(page = Page.None, roomId = null)
-                Page.Blocked -> it.copy(page = Page.Settings)
+                Page.Blocked -> it.copy(page = Page.Privacy)
+                Page.ChatInfo, Page.NewPoll -> it.copy(page = Page.Chat)
+                Page.EditGroup -> it.copy(page = Page.ChatInfo)
                 Page.None -> it
                 else -> it.copy(page = Page.None, inviteCode = null)
             }.copy(error = null)
@@ -243,13 +276,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ───── search + requests ─────
 
+    fun searchFor(q: String) { setQuery(q); search() }
+    fun clearRecent() { repo.clearSearches(); _ui.update { it.copy(recent = emptyList()) } }
+
     fun setQuery(q: String) = _ui.update { it.copy(query = q.lowercase().filter { c -> c != '@' && c != ' ' }.take(20)) }
 
     fun search() = launchBusy {
         val q = _ui.value.query
         if (q.length < 3) return@launchBusy fail("Type at least 3 characters of a username.")
         val hits = repo.search(q)
-        _ui.update { it.copy(results = hits) }
+        repo.rememberSearch(q)
+        _ui.update { it.copy(results = hits, recent = prefs.recentSearches) }
     }
 
     fun sendRequest(username: String) = launchBusy {
@@ -347,11 +384,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val room = _ui.value.roomId ?: return
         val clean = text.trim()
         if (clean.isEmpty()) return
+        val kind = if (_ui.value.announce) "announcement" else "text"
+        _ui.update { it.copy(announce = false) }
         viewModelScope.launch {
-            repo.enqueue(room, clean.take(4000))
+            repo.enqueue(room, clean.take(2000), kind)
             syncIfPossible()
         }
     }
+
+    fun toggleAnnounce() = _ui.update { it.copy(announce = !it.announce) }
 
     fun retry(id: String) = viewModelScope.launch { repo.retry(id); syncIfPossible() }
     fun retryAll() {
@@ -368,7 +409,132 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun leaveChat(roomId: String) = launchBusy {
         repo.leaveRoom(roomId)
-        _ui.update { it.copy(page = Page.None, roomId = null, info = "Chat ended") }
+        _ui.update { it.copy(page = Page.None, roomId = null, info = "Left") }
+    }
+
+    // ───── groups ─────
+
+    fun createGroup(name: String, emoji: String, color: Int) = launchBusy {
+        val n = name.trim()
+        if (n.isEmpty()) return@launchBusy fail("Give the group a name.")
+        val r = repo.createGroup(n, emoji, color)
+        if (!r.ok) {
+            return@launchBusy fail(
+                when (r.error) {
+                    "too_many_groups" -> "You've reached the limit of 20 groups."
+                    "rate_limited" -> "Too many groups created. Try again later."
+                    "bad_name" -> "Group names are 1–40 characters."
+                    else -> "Couldn't create the group (${r.error})."
+                }
+            )
+        }
+        refreshChatsQuiet()
+        val id = r.roomId ?: return@launchBusy
+        _ui.update { it.copy(page = Page.ChatInfo, roomId = id, polls = emptyMap(), info = "Group created. Add members from your contacts.") }
+        loadMembers()
+        refreshPeople()
+    }
+
+    fun updateGroup(name: String, emoji: String, color: Int) = launchBusy {
+        val room = _ui.value.roomId ?: return@launchBusy
+        val n = name.trim()
+        if (n.isEmpty()) return@launchBusy fail("Give the group a name.")
+        val r = repo.updateGroup(room, n, emoji, color)
+        if (!r.ok) return@launchBusy fail("Only admins can edit the group.")
+        refreshChatsQuiet()
+        _ui.update { it.copy(page = Page.ChatInfo) }
+    }
+
+    private suspend fun loadMembers() {
+        val room = _ui.value.roomId ?: return
+        val m = repo.listMembers(room)
+        _ui.update { it.copy(members = m) }
+    }
+
+    fun loadContacts() = viewModelScope.launch {
+        runCatching { repo.listContacts() }.onSuccess { c -> _ui.update { it.copy(contacts = c) } }
+    }
+
+    fun addMember(username: String) = launchBusy {
+        val room = _ui.value.roomId ?: return@launchBusy
+        val r = repo.addMember(room, username)
+        if (!r.ok) {
+            return@launchBusy fail(
+                when (r.error) {
+                    "not_contact" -> "You can only add people you already chat with."
+                    "already_member" -> "Already in the group."
+                    "group_full" -> "Groups are limited to 30 people."
+                    "not_admin" -> "Only admins can add people."
+                    else -> "Couldn't add them (${r.error})."
+                }
+            )
+        }
+        loadMembers()
+        refreshChatsQuiet()
+        refreshPeople()
+    }
+
+    fun removeMember(username: String) = launchBusy {
+        val room = _ui.value.roomId ?: return@launchBusy
+        if (!repo.removeMember(room, username).ok) return@launchBusy fail("Couldn't remove them.")
+        loadMembers()
+        refreshChatsQuiet()
+    }
+
+    fun setRole(username: String, role: String) = launchBusy {
+        val room = _ui.value.roomId ?: return@launchBusy
+        if (!repo.setRole(room, username, role).ok) return@launchBusy fail("Couldn't change the role.")
+        loadMembers()
+    }
+
+    fun endGroup(roomId: String) = launchBusy {
+        repo.endGroup(roomId)
+        _ui.update { it.copy(page = Page.None, roomId = null, info = "Group deleted") }
+    }
+
+    suspend fun refreshPeople() {
+        runCatching { repo.fetchPeople() }.onSuccess { p -> _ui.update { it.copy(people = p) } }
+    }
+
+    // ───── polls ─────
+
+    fun createPoll(question: String, options: List<String>, multi: Boolean) = launchBusy {
+        val room = _ui.value.roomId ?: return@launchBusy
+        val q = question.trim()
+        val opts = options.map { it.trim() }.filter { it.isNotEmpty() }
+        if (q.isEmpty()) return@launchBusy fail("Write a question.")
+        if (opts.size < 2) return@launchBusy fail("Add at least two options.")
+        val r = repo.createPoll(room, q, opts, multi)
+        if (!r.ok) return@launchBusy fail("Couldn't create the poll (${r.error}).")
+        _ui.update { it.copy(page = Page.Chat) }
+        syncIfPossible()
+        refreshPolls()
+    }
+
+    suspend fun refreshPolls() {
+        val room = _ui.value.roomId ?: return
+        runCatching { repo.getPolls(room) }.onSuccess { list ->
+            if (_ui.value.roomId == room) _ui.update { it.copy(polls = list.associateBy { p -> p.messageId }) }
+        }
+    }
+
+    /** Tap on an option: single-choice replaces/clears my vote, multi-choice toggles that option. */
+    fun vote(poll: PollRow, index: Int) {
+        val next = if (poll.multi) {
+            if (index in poll.mine) poll.mine - index else poll.mine + index
+        } else {
+            if (poll.mine == listOf(index)) emptyList() else listOf(index)
+        }
+        viewModelScope.launch {
+            val r = runCatching { repo.votePoll(poll.pollId, next) }.getOrNull()
+            if (r == null) fail("Couldn't reach the server.") else if (!r.ok && r.error == "closed") fail("This poll is closed.")
+            refreshPolls()
+        }
+    }
+
+    fun closePoll(poll: PollRow) = viewModelScope.launch {
+        runCatching { repo.closePoll(poll.pollId) }
+        refreshPolls()
     }
 
     // ───── settings (phone only) ─────
@@ -409,11 +575,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val msgs = channel.postgresChangeFlow<PostgresAction>(schema = "public") { table = "messages" }
                 val reqs = channel.postgresChangeFlow<PostgresAction>(schema = "public") { table = "chat_requests" }
                 val members = channel.postgresChangeFlow<PostgresAction>(schema = "public") { table = "room_members" }
+                val polls = channel.postgresChangeFlow<PostgresAction>(schema = "public") { table = "polls" }
+                val votes = channel.postgresChangeFlow<PostgresAction>(schema = "public") { table = "poll_votes" }
                 channel.subscribe()
                 syncIfPossible() // close the gap between the last pull and the subscription going live
-                merge(msgs, reqs, members).collect {
+                merge(msgs, reqs, members, polls, votes).collect {
                     syncIfPossible()
                     refreshRequests()
+                    refreshPolls()
                 }
             } catch (e: CancellationException) {
                 throw e
