@@ -163,8 +163,8 @@ class Repo(ctx: Context) {
         val res = supabase.postgrest.rpc("upsert_profile", buildJsonObject {
             put("p_username", p.username)
             put("p_display_name", p.displayName)
-            put("p_avatar_emoji", p.emoji)
-            put("p_avatar_color", p.color)
+            put("p_emoji", p.emoji)
+            put("p_color", p.color)
             put("p_bio", p.bio)
             put("p_discoverable", p.discoverable)
         }).decodeAs<OpResult>()
