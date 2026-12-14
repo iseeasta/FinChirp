@@ -1,10 +1,19 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 
 package com.finchirp.app.ui
 
 import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -79,6 +88,9 @@ fun ChatScreen(vm: MainViewModel) {
     var draft by rememberSaveable { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
     var plus by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf<MessageEntity?>(null) }
+    val clipboard = LocalClipboardManager.current
+    val settings by vm.settings.collectAsStateWithLifecycle()
 
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) state.animateScrollToItem(messages.lastIndex)
@@ -163,11 +175,23 @@ fun ChatScreen(vm: MainViewModel) {
                         onVote = { p, i -> vm.vote(p, i) },
                         onClose = { p -> vm.closePoll(p) },
                     )
-                    else -> Bubble(m, mine = mine, who = who, onRetry = { vm.retry(m.id) })
+                    else -> Bubble(m, mine = mine, who = who, onRetry = { vm.retry(m.id) }, onLongPress = { selected = m })
                 }
             }
         }
 
+        selected?.let { m ->
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(20.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 8.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(onClick = { draft = "> " + m.body.take(80).replace("\n", " ") + "\n"; selected = null }) { Text("Reply") }
+                TextButton(onClick = { clipboard.setText(AnnotatedString(m.body)); selected = null }) { Text("Copy") }
+                TextButton(onClick = { selected = null }) { Text("Close") }
+            }
+        }
         if (ui.announce) {
             Text(
                 "📢 Announcement mode: this message is highlighted for everyone.",
@@ -200,14 +224,24 @@ fun ChatScreen(vm: MainViewModel) {
                 placeholder = { Text("Message") },
                 shape = RoundedCornerShape(24.dp),
                 maxLines = 5,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Sentences,
+                    imeAction = if (settings.enterSends) ImeAction.Send else ImeAction.Default,
+                ),
+                keyboardActions = KeyboardActions(onSend = { if (draft.isNotBlank()) { vm.send(draft); draft = "" } }),
+                colors = OutlinedTextFieldDefaults.colors(
+                    unfocusedBorderColor = Color.Transparent, focusedBorderColor = Color.Transparent,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                ),
                 modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.width(8.dp))
-            IconButton(
-                onClick = { vm.send(draft); draft = "" },
-                enabled = draft.isNotBlank(),
-            ) { Icon(Icons.AutoMirrored.Filled.Send, "Send", tint = MaterialTheme.colorScheme.primary) }
+            Box(
+                Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = if (draft.isNotBlank()) 1f else 0.4f))
+                    .clickable(enabled = draft.isNotBlank()) { vm.send(draft); draft = "" },
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.AutoMirrored.Filled.Send, "Send", tint = MaterialTheme.colorScheme.onPrimary) }
         }
     }
 }
@@ -223,15 +257,16 @@ private fun ShareCodeButton(code: String) {
 }
 
 @Composable
-private fun Bubble(m: MessageEntity, mine: Boolean, who: String?, onRetry: () -> Unit) {
+private fun Bubble(m: MessageEntity, mine: Boolean, who: String?, onRetry: () -> Unit, onLongPress: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
         Surface(
-            color = if (mine) scheme.primary else scheme.surfaceVariant,
-            contentColor = if (mine) scheme.onPrimary else scheme.onSurface,
+            color = if (mine) scheme.primary.copy(alpha = 0.30f) else scheme.surfaceVariant,
+            contentColor = scheme.onSurface,
             shape = RoundedCornerShape(20.dp),
-            modifier = Modifier.widthIn(max = 300.dp).then(
-                if (m.status == Status.FAILED) Modifier.clickable(onClick = onRetry) else Modifier
+            modifier = Modifier.widthIn(max = 300.dp).combinedClickable(
+                onClick = { if (m.status == Status.FAILED) onRetry() },
+                onLongClick = onLongPress,
             ),
         ) {
             Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
@@ -247,7 +282,7 @@ private fun Bubble(m: MessageEntity, mine: Boolean, who: String?, onRetry: () ->
                     fontSize = 11.sp,
                     modifier = Modifier.align(Alignment.End),
                     color = if (m.status == Status.FAILED) scheme.error
-                    else (if (mine) scheme.onPrimary else scheme.onSurfaceVariant).copy(alpha = 0.8f),
+                    else scheme.onSurfaceVariant,
                 )
             }
         }

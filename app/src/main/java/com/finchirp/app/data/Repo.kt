@@ -65,7 +65,11 @@ data class ProfileRow(
     @SerialName("avatar_color") val color: Int,
     val bio: String = "",
     val discoverable: Boolean = true,
+    val role: String = "user",
 )
+
+@Serializable
+data class StaffRow(val username: String, @SerialName("display_name") val displayName: String, val role: String)
 
 @Serializable
 data class SearchHit(
@@ -200,10 +204,10 @@ class Repo(ctx: Context) {
     suspend fun fetchMyProfile(): MyProfile? {
         val me = myId() ?: return null
         val row = supabase.postgrest.from("profiles")
-            .select(Columns.list("username", "display_name", "avatar_emoji", "avatar_color", "bio", "discoverable")) {
+            .select(Columns.list("username", "display_name", "avatar_emoji", "avatar_color", "bio", "discoverable", "role")) {
                 filter { eq("user_id", me) }
             }.decodeList<ProfileRow>().firstOrNull() ?: return null
-        return MyProfile(row.username, row.displayName, row.emoji, row.color, row.bio, row.discoverable)
+        return MyProfile(row.username, row.displayName, row.emoji, row.color, row.bio, row.discoverable, row.role)
     }
 
     suspend fun saveProfile(p: MyProfile): OpResult {
@@ -215,9 +219,17 @@ class Repo(ctx: Context) {
             put("p_bio", p.bio)
             put("p_discoverable", p.discoverable)
         }).decodeAs<OpResult>()
-        if (res.ok) prefs.profile = p
+        if (res.ok) prefs.profile = p.copy(role = prefs.profile?.role ?: p.role)
         return res
     }
+
+    // ───── staff (server checks the caller's role on every call) ─────
+
+    suspend fun listStaff(): List<StaffRow> = supabase.postgrest.rpc("list_staff").decodeList<StaffRow>()
+
+    suspend fun setUserRole(username: String, role: String): OpResult =
+        supabase.postgrest.rpc("admin_set_role", buildJsonObject { put("p_username", username); put("p_role", role) })
+            .decodeAs<OpResult>()
 
     // ───── people ─────
 

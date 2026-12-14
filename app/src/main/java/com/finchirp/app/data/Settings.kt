@@ -23,6 +23,7 @@ data class AppSettings(
     val quietEnabled: Boolean = false,
     val quietStart: Int = 22,            // hour of day, 0..23
     val quietEnd: Int = 7,
+    val enterSends: Boolean = false,
 ) {
     fun isQuietAt(hour: Int): Boolean {
         if (!quietEnabled || quietStart == quietEnd) return false
@@ -58,6 +59,7 @@ class SettingsStore(ctx: Context) {
             quietEnabled = sp.getBoolean("quietEnabled", d.quietEnabled),
             quietStart = sp.getInt("quietStart", d.quietStart),
             quietEnd = sp.getInt("quietEnd", d.quietEnd),
+            enterSends = sp.getBoolean("enterSends", d.enterSends),
         )
     }
 
@@ -73,6 +75,7 @@ class SettingsStore(ctx: Context) {
             .putBoolean("quietEnabled", s.quietEnabled)
             .putInt("quietStart", s.quietStart)
             .putInt("quietEnd", s.quietEnd)
+            .putBoolean("enterSends", s.enterSends)
             .apply()
     }
 }

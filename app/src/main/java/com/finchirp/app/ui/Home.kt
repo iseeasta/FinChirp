@@ -33,6 +33,9 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Notifications
@@ -171,6 +174,15 @@ private fun ChatsTab(vm: MainViewModel, chats: List<ChatItem>) {
         ) {
             Text("Chats", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             IconButton(onClick = { vm.selectTab(Tab.Search) }) { Icon(Icons.Default.Search, "Search") }
+            var more by remember { mutableStateOf(false) }
+            Box {
+                IconButton(onClick = { more = true }) { Icon(Icons.Default.MoreVert, "More") }
+                DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                    DropdownMenuItem(text = { Text("New group") }, onClick = { more = false; vm.openPage(Page.NewGroup) })
+                    DropdownMenuItem(text = { Text("Invite code") }, onClick = { more = false; vm.openPage(Page.Invite) })
+                    DropdownMenuItem(text = { Text("Settings") }, onClick = { more = false; vm.openPage(Page.Settings) })
+                }
+            }
         }
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
@@ -299,13 +311,13 @@ private fun SearchTab(vm: MainViewModel) {
         OutlinedTextField(
             value = ui.query,
             onValueChange = { vm.setQuery(it) },
-            placeholder = { Text("Search a username") },
+            placeholder = { Text("Search anything…") },
+            leadingIcon = { Icon(Icons.Default.Search, null) },
             prefix = { Text("@") },
             singleLine = true,
             shape = RoundedCornerShape(28.dp),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { vm.search() }),
-            trailingIcon = { IconButton(onClick = { vm.search() }, enabled = !ui.busy) { Icon(Icons.Default.Search, "Search") } },
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(8.dp))
@@ -335,6 +347,11 @@ private fun SearchTab(vm: MainViewModel) {
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         QuickTile("Contacts", Icons.Default.Person, Modifier.weight(1f)) { vm.setFilter(ChatFilter.Direct) }
                         QuickTile("Groups", Icons.Default.Face, Modifier.weight(1f)) { vm.setFilter(ChatFilter.Groups) }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        QuickTile("Invite code", Icons.Default.Share, Modifier.weight(1f)) { vm.openPage(Page.Invite) }
+                        QuickTile("Blocked", Icons.Default.Lock, Modifier.weight(1f)) { vm.openPage(Page.Blocked) }
                     }
                     Text(
                         "Type the start of a username (3+ characters). People can switch off being findable, so an empty result doesn't mean someone doesn't exist.",
@@ -469,32 +486,60 @@ private fun IncomingCard(r: RequestRow, busy: Boolean, vm: MainViewModel) {
 private fun MeTab(vm: MainViewModel) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     val me = ui.me ?: return
-    Column(
-        Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Spacer(Modifier.height(12.dp))
-        Avatar(me.emoji, me.color, 96.dp)
-        Spacer(Modifier.height(12.dp))
-        Text(me.displayName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Text("@${me.username}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (me.bio.isNotBlank()) {
-            Spacer(Modifier.height(6.dp))
-            Text(me.bio, style = MaterialTheme.typography.bodyMedium)
+    Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState())) {
+        Row(Modifier.fillMaxWidth().padding(end = 8.dp, top = 8.dp), horizontalArrangement = Arrangement.End) {
+            var more by remember { mutableStateOf(false) }
+            Box {
+                IconButton(onClick = { more = true }) { Icon(Icons.Default.MoreVert, "More") }
+                DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                    DropdownMenuItem(text = { Text("Settings") }, onClick = { more = false; vm.openPage(Page.Settings) })
+                }
+            }
         }
-        Spacer(Modifier.height(16.dp))
-        OutlinedButton(onClick = { vm.openPage(Page.EditProfile) }, shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
-            Icon(Icons.Default.Edit, null)
-            Spacer(Modifier.width(8.dp))
-            Text("Edit profile")
-        }
-        Spacer(Modifier.height(20.dp))
-        MenuCard {
-            MenuRow(Icons.Default.Search, "Findability", if (me.discoverable) "Findable by username" else "Hidden from search") { vm.openPage(Page.Privacy) }
-            MenuRow(Icons.Default.Settings, "Appearance", "Theme, colour, layout, text size") { vm.openPage(Page.Appearance) }
-            MenuRow(Icons.Default.Notifications, "Notifications", "Messages, previews, quiet hours") { vm.openPage(Page.Notifications) }
-            MenuRow(Icons.Default.Lock, "Privacy & security", "Blocked people, who can find you") { vm.openPage(Page.Privacy) }
-            MenuRow(Icons.Default.Info, "About", "Your data, version") { vm.openPage(Page.About) }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box {
+                Avatar(me.emoji, me.color, 104.dp)
+                Box(
+                    Modifier.align(Alignment.BottomEnd).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant).padding(8.dp)
+                        .clickable { vm.openPage(Page.EditProfile) },
+                ) { Icon(Icons.Default.Edit, "Change avatar", tint = MaterialTheme.colorScheme.onSurface) }
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(me.displayName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text("@${me.username}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (me.role != "user") {
+                Spacer(Modifier.height(6.dp))
+                Box(
+                    Modifier.clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primaryContainer)
+                        .padding(horizontal = 10.dp, vertical = 3.dp)
+                ) { Text(me.role.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary) }
+            }
+            if (me.bio.isNotBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Text(me.bio, style = MaterialTheme.typography.bodyMedium)
+            }
+            Spacer(Modifier.height(18.dp))
+            Button(
+                onClick = { vm.openPage(Page.EditProfile) },
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurface),
+                shape = RoundedCornerShape(24.dp),
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+            ) {
+                Icon(Icons.Default.Edit, null)
+                Spacer(Modifier.width(8.dp))
+                Text("Edit Profile")
+            }
+            Spacer(Modifier.height(20.dp))
+            MenuCard {
+                MenuRow(Icons.Default.Search, "Findability", null) { vm.openPage(Page.Privacy) }
+                MenuRow(Icons.Default.Settings, "Appearance", null) { vm.openPage(Page.Appearance) }
+                MenuRow(Icons.Default.Notifications, "Notifications", null) { vm.openPage(Page.Notifications) }
+                MenuRow(Icons.Default.Lock, "Privacy & Security", null) { vm.openPage(Page.Privacy) }
+                MenuRow(Icons.Default.Info, "Storage and Data", null) { vm.openPage(Page.Storage) }
+                MenuRow(Icons.Default.Info, "About", null) { vm.openPage(Page.About) }
+                if (me.role != "user") MenuRow(Icons.Default.Person, "Staff & roles", null) { vm.openPage(Page.Staff) }
+            }
+            Spacer(Modifier.height(24.dp))
         }
     }
 }
@@ -505,20 +550,18 @@ fun MenuCard(content: @Composable () -> Unit) {
         shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
         modifier = Modifier.fillMaxWidth(),
-    ) { Column(Modifier.padding(vertical = 6.dp)) { content() } }
+    ) { Column(Modifier.padding(vertical = 4.dp)) { content() } }
 }
 
 @Composable
 fun MenuRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String?, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier.clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(8.dp),
-            contentAlignment = Alignment.Center,
-        ) { Icon(icon, null, tint = MaterialTheme.colorScheme.primary) }
-        Spacer(Modifier.width(14.dp))
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.Medium)
+            Text(title)
             if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

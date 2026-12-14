@@ -10,6 +10,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.*
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -223,5 +225,119 @@ fun AboutScreen(vm: MainViewModel) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+    }
+}
+
+@Composable
+private fun HubCard(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
+    androidx.compose.material3.Card(
+        onClick = onClick,
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp),
+        colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+    ) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            androidx.compose.foundation.layout.Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, fontWeight = FontWeight.Medium)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            androidx.compose.material3.Icon(
+                androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowRight, null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+fun SettingsHub(vm: MainViewModel) {
+    val ui by vm.ui.collectAsStateWithLifecycle()
+    val I = androidx.compose.material.icons.Icons.Default
+    Column(Modifier.fillMaxSize()) {
+        ScreenHeader("Settings", onBack = { vm.back() })
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+            HubCard(I.Person, "Account", "Profile, username, avatar") { vm.openPage(Page.EditProfile) }
+            HubCard(I.Settings, "Appearance", "Theme, colour, layout, font size") { vm.openPage(Page.Appearance) }
+            HubCard(I.Email, "Chat", "Enter to send, previews") { vm.openPage(Page.ChatSettings) }
+            HubCard(I.Notifications, "Notifications", "Messages, previews, quiet hours") { vm.openPage(Page.Notifications) }
+            HubCard(I.Lock, "Privacy & Security", "Who can find you, blocked users") { vm.openPage(Page.Privacy) }
+            HubCard(I.Info, "Storage and Data", "What is stored where") { vm.openPage(Page.Storage) }
+            HubCard(I.Info, "About", "Your data, version") { vm.openPage(Page.About) }
+            if (ui.me?.role != "user" && ui.me != null) HubCard(I.Person, "Staff & roles", "Admins and moderators") { vm.openPage(Page.Staff) }
+            Spacer(Modifier.height(24.dp).navigationBarsPadding())
+        }
+    }
+}
+
+@Composable
+fun ChatSettingsScreen(vm: MainViewModel) {
+    val s by vm.settings.collectAsStateWithLifecycle()
+    SettingsPage("Chat", vm) {
+        SwitchRow("Enter key sends", "Off = Enter adds a new line; use the send button.", s.enterSends) { v ->
+            vm.updateSettings { it.copy(enterSends = v) }
+        }
+        SectionLabel("Notification previews")
+        Text(
+            "What a notification shows is set under Notifications.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+fun StorageScreen(vm: MainViewModel) {
+    SettingsPage("Storage and Data", vm) {
+        SectionLabel("On this phone")
+        Text(
+            "Message history cache, chat list, your settings and recent searches. Clearing app data removes all of it, " +
+                "and with the current anonymous login it also loses your account.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        SectionLabel("On the server")
+        Text(
+            "Profile (username, name, avatar, bio) and messages. Ending a chat deletes its messages for everyone in it. " +
+                "Photos, files and voice messages arrive with the media update, with per-user limits and automatic deletion after 7 days.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+fun StaffScreen(vm: MainViewModel) {
+    val ui by vm.ui.collectAsStateWithLifecycle()
+    var target by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf("") }
+    val isAdmin = ui.me?.role == "admin"
+    SettingsPage("Staff & roles", vm) {
+        SectionLabel("Staff")
+        if (ui.staff.isEmpty()) Text("Loading…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        ui.staff.forEach { m ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(m.displayName, fontWeight = FontWeight.Medium)
+                    Text("@${m.username}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text(m.role.replaceFirstChar { it.uppercase() }, color = MaterialTheme.colorScheme.primary)
+            }
+        }
+        if (isAdmin) {
+            SectionLabel("Change a role")
+            androidx.compose.material3.OutlinedTextField(
+                value = target, onValueChange = { target = it.lowercase().filter { c -> c != '@' && c != ' ' }.take(20) },
+                label = { Text("Username") }, prefix = { Text("@") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { vm.setUserRole(target, "user") }, enabled = target.isNotEmpty() && !ui.busy) { Text("User") }
+                OutlinedButton(onClick = { vm.setUserRole(target, "moderator") }, enabled = target.isNotEmpty() && !ui.busy) { Text("Moderator") }
+                OutlinedButton(onClick = { vm.setUserRole(target, "admin") }, enabled = target.isNotEmpty() && !ui.busy) { Text("Admin") }
+            }
+            Text(
+                "The server checks your role on every change. You can't change your own role.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
     }
 }

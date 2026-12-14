@@ -47,6 +47,7 @@ enum class Tab { Chats, Search, Requests, Me }
 enum class Page {
     None, Chat, Settings, EditProfile, Blocked, Invite,
     Appearance, Notifications, Privacy, About, NewGroup, EditGroup, ChatInfo, NewPoll,
+    ChatSettings, Storage, Staff,
 }
 enum class ChatFilter { All, Unread, Groups, Direct }
 
@@ -74,6 +75,9 @@ data class UiState(
     val polls: Map<String, PollRow> = emptyMap(), // keyed by the poll's message id
     val recent: List<String> = emptyList(),
     val announce: Boolean = false,
+    val staff: List<com.finchirp.app.data.StaffRow> = emptyList(),
+    val quote: String? = null,
+    val hub: Boolean = false, // true while browsing sub-pages opened from the Settings hub
 )
 
 private val USERNAME = Regex("^[a-z0-9_]{3,20}$")
@@ -175,6 +179,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun enterMain() {
+        // Pick up role changes made on the server since the last launch.
+        runCatching { repo.fetchMyProfile() }.getOrNull()?.let { prefs.profile = it }
         _ui.update { it.copy(stage = Stage.Main, me = prefs.profile, myId = repo.myId()) }
         if (repo.pendingCount() > 0) SyncWorker.schedule(getApplication())
         Push.registerCurrentToken(theApp)
@@ -198,7 +204,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Username can't change after creation (the server ignores it), so edits only touch the rest. */
     fun updateProfile(p: MyProfile) = launchBusy {
         val old = _ui.value.me ?: return@launchBusy
-        val fixed = p.copy(username = old.username)
+        val fixed = p.copy(username = old.username, role = old.role)
         val err = validate(fixed, checkUsername = false)
         if (err != null) return@launchBusy fail(err)
         val res = repo.saveProfile(fixed)
@@ -250,10 +256,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openPage(p: Page) {
-        _ui.update { it.copy(page = p, error = null) }
+        _ui.update { it.copy(page = p, error = null, hub = if (p == Page.Settings) true else it.hub) }
         when (p) {
             Page.Blocked -> viewModelScope.launch { runCatching { refreshBlocks() } }
             Page.ChatInfo -> viewModelScope.launch { runCatching { loadMembers() } }
+            Page.Staff -> viewModelScope.launch { runCatching { repo.listStaff() }.onSuccess { l -> _ui.update { it.copy(staff = l) } } }
             else -> {}
         }
     }
@@ -263,8 +270,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             when (it.page) {
                 Page.Chat -> it.copy(page = Page.None, roomId = null)
                 Page.Blocked -> it.copy(page = Page.Privacy)
+                Page.Staff -> it.copy(page = Page.None)
                 Page.ChatInfo, Page.NewPoll -> it.copy(page = Page.Chat)
                 Page.EditGroup -> it.copy(page = Page.ChatInfo)
+                Page.Appearance, Page.Notifications, Page.Privacy, Page.About, Page.ChatSettings, Page.Storage ->
+                    if (it.hub) it.copy(page = Page.Settings) else it.copy(page = Page.None)
+                Page.Settings -> it.copy(page = Page.None, hub = false)
+                Page.EditProfile -> if (it.hub) it.copy(page = Page.Settings) else it.copy(page = Page.None)
                 Page.None -> it
                 else -> it.copy(page = Page.None, inviteCode = null)
             }.copy(error = null)
@@ -390,6 +402,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             repo.enqueue(room, clean.take(2000), kind)
             syncIfPossible()
         }
+    }
+
+    fun setQuote(text: String?) = _ui.update { it.copy(quote = text) }
+
+    fun setUserRole(username: String, role: String) = launchBusy {
+        val r = repo.setUserRole(username.trim(), role)
+        if (!r.ok) {
+            return@launchBusy fail(
+                when (r.error) {
+                    "not_found" -> "No user with that username."
+                    "cannot_change_self" -> "You can't change your own role."
+                    "not_allowed" -> "Only admins can change roles."
+                    else -> "Couldn't change the role (${r.error})."
+                }
+            )
+        }
+        repo.listStaff().let { l -> _ui.update { it.copy(staff = l, info = "Role updated") } }
     }
 
     fun toggleAnnounce() = _ui.update { it.copy(announce = !it.announce) }

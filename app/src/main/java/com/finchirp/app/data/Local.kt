@@ -204,6 +204,8 @@ data class MyProfile(
     val color: Int,
     val bio: String,
     val discoverable: Boolean,
+    /** user | moderator | admin. Set by the server only; shown here so the app can reveal staff screens. */
+    val role: String = "user",
 )
 
 /** Identity-level state. Wiped when you start over. Contains no secrets (the login session is kept by supabase-kt). */
