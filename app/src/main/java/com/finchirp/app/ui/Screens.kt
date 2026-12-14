@@ -192,7 +192,7 @@ private fun UsernameStatus(u: String) {
 private fun AvatarPicker(emoji: String, color: Int, onEmoji: (String) -> Unit, onColor: (Int) -> Unit) {
     var set by rememberSaveable { mutableStateOf(if (presetFor(emoji)?.female == false) AvatarSet.Boys else if (presetFor(emoji) != null) AvatarSet.Girls else AvatarSet.Emoji) }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(AvatarSet.Girls to "Girl avatars", AvatarSet.Boys to "Boy avatars", AvatarSet.Emoji to "Emoji").forEach { (v, label) ->
+        listOf(AvatarSet.Girls to "Girls", AvatarSet.Boys to "Boys", AvatarSet.Emoji to "Emoji").forEach { (v, label) ->
             androidx.compose.material3.FilterChip(selected = set == v, onClick = { set = v }, label = { Text(label) }, shape = RoundedCornerShape(20.dp))
         }
     }
@@ -226,7 +226,7 @@ private fun AvatarPicker(emoji: String, color: Int, onEmoji: (String) -> Unit, o
         }
     } else {
         val list = Presets.filter { it.female == (set == AvatarSet.Girls) }
-        list.chunked(5).forEach { row ->
+        list.chunked(4).forEach { row ->
             Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 row.forEach { p ->
                     val selected = emoji == "@" + p.key
