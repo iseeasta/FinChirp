@@ -15,6 +15,8 @@ import com.finchirp.app.App
 import com.finchirp.app.MainActivity
 import com.finchirp.app.R
 import com.finchirp.app.SyncWorker
+import com.finchirp.app.data.PreviewLevel
+import java.util.Calendar
 import com.google.firebase.FirebaseApp
 import com.google.firebase.messaging.FirebaseMessaging
 import com.google.firebase.messaging.FirebaseMessagingService
@@ -46,38 +48,83 @@ object Push {
 }
 
 object Notifier {
-    private const val CHANNEL = "messages"
-    private const val ID = 1
+    private const val CH_MESSAGES = "messages"
+    private const val CH_REQUESTS = "requests"
+    private const val REQUEST_ID = 2
 
     fun ensureChannel(ctx: Context) {
         val mgr = ctx.getSystemService(NotificationManager::class.java)
-        mgr.createNotificationChannel(
-            NotificationChannel(CHANNEL, "Messages", NotificationManager.IMPORTANCE_DEFAULT)
-        )
+        mgr.createNotificationChannel(NotificationChannel(CH_MESSAGES, "Messages", NotificationManager.IMPORTANCE_DEFAULT))
+        mgr.createNotificationChannel(NotificationChannel(CH_REQUESTS, "Chat requests", NotificationManager.IMPORTANCE_DEFAULT))
     }
 
-    /** Deliberately generic: no sender, no text. Nothing sensitive reaches the lock screen. */
-    fun showNewMessage(ctx: Context) {
-        val nm = NotificationManagerCompat.from(ctx)
-        if (!nm.areNotificationsEnabled()) return
-        val open = PendingIntent.getActivity(
-            ctx, 0,
-            Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+    /** Opens the system settings page for one of our channels (sound, vibration, importance live there). */
+    fun channelSettingsIntent(ctx: Context, requests: Boolean): Intent =
+        Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, ctx.packageName)
+            .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, if (requests) CH_REQUESTS else CH_MESSAGES)
+
+    private fun open(ctx: Context, code: Int, roomId: String?): PendingIntent =
+        PendingIntent.getActivity(
+            ctx, code,
+            Intent(ctx, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                .putExtra(EXTRA_ROOM, roomId),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val n = NotificationCompat.Builder(ctx, CHANNEL)
-            .setSmallIcon(R.drawable.ic_stat_chirp)
-            .setContentTitle("FinChirp")
-            .setContentText("You have a new message")
-            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-            .setContentIntent(open)
-            .setAutoCancel(true)
-            .build()
-        nm.notify(ID, n) // fixed id: several messages collapse into one notification
+
+    private fun quiet(app: App): Boolean =
+        app.repo.settings.state.value.isQuietAt(Calendar.getInstance().get(Calendar.HOUR_OF_DAY))
+
+    /** One notification per chat. What it reveals is the user's choice (default: nothing). */
+    suspend fun showMessages(app: App) {
+        val st = app.repo.settings.state.value
+        if (!st.notifyMessages || quiet(app)) return
+        val nm = NotificationManagerCompat.from(app)
+        if (!nm.areNotificationsEnabled()) return
+        for (u in app.repo.unreadForNotification()) {
+            val (title, text) = when (st.preview) {
+                PreviewLevel.Hidden -> "FinChirp" to "You have a new message"
+                PreviewLevel.Sender -> (u.chat.partnerName ?: "FinChirp") to "New message"
+                PreviewLevel.Full -> (u.chat.partnerName ?: "FinChirp") to (u.lastBody ?: "New message")
+            }
+            val n = NotificationCompat.Builder(app, CH_MESSAGES)
+                .setSmallIcon(R.drawable.ic_stat_chirp)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setNumber(u.count)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                .setOnlyAlertOnce(true)
+                .setContentIntent(open(app, u.chat.roomId.hashCode(), u.chat.roomId))
+                .setAutoCancel(true)
+                .build()
+            nm.notify(u.chat.roomId.hashCode(), n)
+        }
     }
 
-    fun clear(ctx: Context) = NotificationManagerCompat.from(ctx).cancel(ID)
+    fun showRequest(app: App, who: String?) {
+        val st = app.repo.settings.state.value
+        if (!st.notifyRequests || quiet(app)) return
+        val nm = NotificationManagerCompat.from(app)
+        if (!nm.areNotificationsEnabled()) return
+        val text = if (st.preview == PreviewLevel.Hidden || who == null) "Someone wants to chat" else "@$who wants to chat"
+        val n = NotificationCompat.Builder(app, CH_REQUESTS)
+            .setSmallIcon(R.drawable.ic_stat_chirp)
+            .setContentTitle("FinChirp")
+            .setContentText(text)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(open(app, REQUEST_ID, null))
+            .setAutoCancel(true)
+            .build()
+        nm.notify(REQUEST_ID, n)
+    }
+
+    fun clearRoom(ctx: Context, roomId: String) = NotificationManagerCompat.from(ctx).cancel(roomId.hashCode())
+    fun clearRequests(ctx: Context) = NotificationManagerCompat.from(ctx).cancel(REQUEST_ID)
+
+    const val EXTRA_ROOM = "room_id"
 }
 
 class FcmService : FirebaseMessagingService() {
@@ -96,8 +143,22 @@ class FcmService : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
         val app = application as App
         // The push carries no content. It only means "something is waiting on the server".
-        if (app.repo.prefs.roomId == null) return
-        SyncWorker.schedule(app) // download it; WorkManager retries if the network is bad
-        if (!app.foreground) Notifier.showNewMessage(app)
+        val type = message.data["type"]
+        app.appScope.launch {
+            try {
+                app.repo.awaitAuth()
+                if (!app.repo.hasSession()) return@launch
+                if (type == "chat_request") {
+                    val who = app.repo.listRequests().firstOrNull { it.direction == "incoming" }?.username
+                    if (!app.foreground) Notifier.showRequest(app, who)
+                } else {
+                    val ok = app.repo.syncNow()
+                    if (!ok) SyncWorker.schedule(app)
+                    if (!app.foreground) Notifier.showMessages(app)
+                }
+            } catch (e: Exception) {
+                SyncWorker.schedule(app)
+            }
+        }
     }
 }

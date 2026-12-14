@@ -18,8 +18,7 @@ import java.util.concurrent.TimeUnit
 class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
         val repo = (applicationContext as App).repo
-        val roomId = repo.prefs.roomId ?: return Result.success()
-        return if (repo.syncNow(roomId)) Result.success() else Result.retry()
+        return if (repo.syncNow()) Result.success() else Result.retry()
     }
 
     companion object {

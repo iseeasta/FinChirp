@@ -15,6 +15,7 @@ import io.github.jan.supabase.postgrest.query.Order
 import io.github.jan.supabase.realtime.Realtime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerialName
@@ -28,11 +29,13 @@ import java.util.UUID
 @Serializable
 data class CreateRoomResp(@SerialName("room_id") val roomId: String, val code: String)
 
+/** Shared shape of the jsonb results returned by the request / join / profile RPCs. */
 @Serializable
-data class JoinResp(
-    val ok: Boolean,
-    @SerialName("room_id") val roomId: String? = null,
+data class OpResult(
+    val ok: Boolean = false,
     val error: String? = null,
+    val status: String? = null,
+    @SerialName("room_id") val roomId: String? = null,
 )
 
 @Serializable
@@ -53,16 +56,58 @@ data class InsertMessage(
 )
 
 @Serializable
-data class MemberRow(
-    @SerialName("room_id") val roomId: String,
-    @SerialName("user_id") val userId: String,
+data class ProfileRow(
+    val username: String,
     @SerialName("display_name") val displayName: String,
+    @SerialName("avatar_emoji") val emoji: String,
+    @SerialName("avatar_color") val color: Int,
+    val bio: String = "",
+    val discoverable: Boolean = true,
 )
 
 @Serializable
-data class RoomRow(val id: String, val code: String? = null)
+data class SearchHit(
+    val username: String,
+    @SerialName("display_name") val displayName: String,
+    @SerialName("avatar_emoji") val emoji: String,
+    @SerialName("avatar_color") val color: Int,
+    val bio: String = "",
+    /** none | chatting | requested | incoming */
+    val relation: String = "none",
+)
 
-data class RoomSnapshot(val roomId: String?, val partnerName: String?, val code: String?)
+@Serializable
+data class RequestRow(
+    val id: String,
+    /** incoming | outgoing */
+    val direction: String,
+    val username: String,
+    @SerialName("display_name") val displayName: String,
+    @SerialName("avatar_emoji") val emoji: String,
+    @SerialName("avatar_color") val color: Int,
+    val bio: String = "",
+)
+
+@Serializable
+data class BlockRow(
+    val username: String,
+    @SerialName("display_name") val displayName: String,
+    @SerialName("avatar_emoji") val emoji: String,
+    @SerialName("avatar_color") val color: Int,
+)
+
+@Serializable
+data class ChatRow(
+    @SerialName("room_id") val roomId: String,
+    val code: String? = null,
+    @SerialName("code_expires_at") val codeExpiresAt: String? = null,
+    @SerialName("partner_username") val partnerUsername: String? = null,
+    @SerialName("partner_display_name") val partnerName: String? = null,
+    @SerialName("partner_avatar_emoji") val partnerEmoji: String? = null,
+    @SerialName("partner_avatar_color") val partnerColor: Int? = null,
+    @SerialName("partner_bio") val partnerBio: String? = null,
+    @SerialName("joined_at") val joinedAt: String,
+)
 
 /** 4xx means the server understood and refused; retrying won't help. 401/408/429 are transient. */
 fun isPermanentFailure(status: Int): Boolean = status in 400..499 && status != 401 && status != 408 && status != 429
@@ -80,8 +125,13 @@ class Repo(ctx: Context) {
         install(Realtime)
     }
     val prefs = Prefs(ctx)
-    private val db = Room.databaseBuilder(ctx, AppDb::class.java, "finchirp.db").build()
+    val settings = SettingsStore(ctx)
+    private val db = Room.databaseBuilder(ctx, AppDb::class.java, "finchirp.db")
+        .addMigrations(MIGRATION_1_2)
+        .fallbackToDestructiveMigration() // v1 was the single-room prototype; it holds nothing worth keeping
+        .build()
     private val dao = db.messages()
+    private val chatDao = db.chats()
     private val syncMutex = Mutex()
 
     // ───── auth ─────
@@ -95,37 +145,116 @@ class Repo(ctx: Context) {
         prefs.myId = supabase.auth.currentUserOrNull()?.id ?: prefs.myId
     }
 
-    private fun myId(): String? = supabase.auth.currentUserOrNull()?.id ?: prefs.myId
+    fun myId(): String? = supabase.auth.currentUserOrNull()?.id ?: prefs.myId
 
-    // ───── rooms ─────
+    // ───── my profile ─────
 
-    suspend fun createRoom(name: String): CreateRoomResp =
-        supabase.postgrest.rpc("create_room", buildJsonObject { put("p_display_name", name) })
-            .decodeAs<CreateRoomResp>()
-
-    suspend fun joinRoom(code: String, name: String): JoinResp =
-        supabase.postgrest.rpc("join_room", buildJsonObject {
-            put("p_code", code)
-            put("p_display_name", name)
-        }).decodeAs<JoinResp>()
-
-    /** Ends the chat for both people. Local data is only wiped after the server confirms. */
-    suspend fun leaveRoom() {
-        supabase.postgrest.rpc("leave_room")
-        wipeLocal()
+    /** Reads my own row from the server (RLS lets me see it). Null = no profile yet. */
+    suspend fun fetchMyProfile(): MyProfile? {
+        val me = myId() ?: return null
+        val row = supabase.postgrest.from("profiles")
+            .select(Columns.list("username", "display_name", "avatar_emoji", "avatar_color", "bio", "discoverable")) {
+                filter { eq("user_id", me) }
+            }.decodeList<ProfileRow>().firstOrNull() ?: return null
+        return MyProfile(row.username, row.displayName, row.emoji, row.color, row.bio, row.discoverable)
     }
 
-    /** RLS only shows me my own room, so every visible member row belongs to it. */
-    suspend fun fetchRoom(): RoomSnapshot {
-        val members = supabase.postgrest.from("room_members").select(Columns.list("room_id", "user_id", "display_name")).decodeList<MemberRow>()
-        val me = myId()
-        val mine = members.firstOrNull { it.userId == me }
-        if (mine == null) return RoomSnapshot(null, null, null)
-        val partner = members.firstOrNull { it.userId != me }
-        val code = supabase.postgrest.from("rooms").select(Columns.list("id", "code")).decodeList<RoomRow>()
-            .firstOrNull { it.id == mine.roomId }?.code
-        return RoomSnapshot(mine.roomId, partner?.displayName, code)
+    suspend fun saveProfile(p: MyProfile): OpResult {
+        val res = supabase.postgrest.rpc("upsert_profile", buildJsonObject {
+            put("p_username", p.username)
+            put("p_display_name", p.displayName)
+            put("p_avatar_emoji", p.emoji)
+            put("p_avatar_color", p.color)
+            put("p_bio", p.bio)
+            put("p_discoverable", p.discoverable)
+        }).decodeAs<OpResult>()
+        if (res.ok) prefs.profile = p
+        return res
     }
+
+    // ───── people ─────
+
+    suspend fun search(q: String): List<SearchHit> =
+        supabase.postgrest.rpc("search_profiles", buildJsonObject { put("p_query", q) }).decodeList<SearchHit>()
+
+    suspend fun sendRequest(username: String): OpResult =
+        supabase.postgrest.rpc("send_chat_request", buildJsonObject { put("p_username", username) }).decodeAs<OpResult>()
+
+    /** action: accept | decline | block */
+    suspend fun respondRequest(id: String, action: String): OpResult =
+        supabase.postgrest.rpc("respond_chat_request", buildJsonObject {
+            put("p_id", id)
+            put("p_action", action)
+        }).decodeAs<OpResult>()
+
+    suspend fun cancelRequest(id: String) {
+        supabase.postgrest.rpc("cancel_chat_request", buildJsonObject { put("p_id", id) })
+    }
+
+    suspend fun listRequests(): List<RequestRow> = supabase.postgrest.rpc("list_chat_requests").decodeList<RequestRow>()
+    suspend fun listBlocks(): List<BlockRow> = supabase.postgrest.rpc("list_blocks").decodeList<BlockRow>()
+
+    suspend fun unblock(username: String) {
+        supabase.postgrest.rpc("unblock_user", buildJsonObject { put("p_username", username) })
+    }
+
+    // ───── chats ─────
+
+    fun observeChats(): Flow<List<ChatEntity>> = chatDao.observeAll()
+    fun observeLast(): Flow<List<LastMessage>> = dao.observeLast()
+    fun observeUnread(): Flow<List<UnreadCount>> = dao.observeUnread(myId().orEmpty())
+    suspend fun chat(id: String): ChatEntity? = chatDao.get(id)
+
+    suspend fun createRoom(): CreateRoomResp =
+        supabase.postgrest.rpc("create_room").decodeAs<CreateRoomResp>()
+
+    suspend fun joinRoom(code: String): OpResult =
+        supabase.postgrest.rpc("join_room", buildJsonObject { put("p_code", code.trim().uppercase()) }).decodeAs<OpResult>()
+
+    /** Ends the chat for both people. Local copy is only dropped after the server confirms. */
+    suspend fun leaveRoom(roomId: String) {
+        supabase.postgrest.rpc("leave_room", buildJsonObject { put("p_room", roomId) })
+        dao.deleteRoom(roomId)
+        chatDao.delete(roomId)
+    }
+
+    /** Merges the server's chat list into the local table, keeping the phone-only fields (lastReadAt, muted). */
+    suspend fun refreshChats() {
+        val remote = supabase.postgrest.rpc("list_chats").decodeList<ChatRow>()
+        val local = chatDao.all().associateBy { it.roomId }
+        val now = System.currentTimeMillis()
+        for (r in remote) {
+            val old = local[r.roomId]
+            chatDao.put(
+                ChatEntity(
+                    roomId = r.roomId,
+                    partnerUsername = r.partnerUsername,
+                    partnerName = r.partnerName,
+                    partnerEmoji = r.partnerEmoji,
+                    partnerColor = r.partnerColor ?: 0,
+                    partnerBio = r.partnerBio,
+                    code = r.code,
+                    codeExpiresAt = r.codeExpiresAt?.let { millis(it) },
+                    joinedAt = millis(r.joinedAt),
+                    // a chat we have never seen starts "read up to now" so history from before doesn't spam badges
+                    lastReadAt = old?.lastReadAt ?: if (old == null && prefs.cursor == 0L) now else 0L,
+                    muted = old?.muted ?: false,
+                )
+            )
+        }
+        val keep = remote.map { it.roomId }.toSet()
+        for (gone in local.keys - keep) { // the other person ended the chat
+            dao.deleteRoom(gone)
+            chatDao.delete(gone)
+        }
+    }
+
+    suspend fun markRead(roomId: String) {
+        val newest = dao.latestAt(roomId) ?: return
+        chatDao.markRead(roomId, newest)
+    }
+
+    suspend fun setMuted(roomId: String, muted: Boolean) = chatDao.setMuted(roomId, muted)
 
     /** Tells the server which phone to notify. Skips the call when this token is already registered. */
     suspend fun registerPushToken(token: String) {
@@ -162,9 +291,20 @@ class Repo(ctx: Context) {
     suspend fun retry(id: String) = dao.requeue(id)
     suspend fun retryAllFailed(roomId: String) = dao.requeueAllFailed(roomId)
 
+    /** Unread incoming messages per un-muted chat, for building notifications after a push-triggered sync. */
+    data class Unread(val chat: ChatEntity, val count: Int, val lastBody: String?)
+
+    suspend fun unreadForNotification(): List<Unread> {
+        val me = myId() ?: return emptyList()
+        val counts = dao.observeUnread(me).first().associate { it.roomId to it.n }
+        return chatDao.all().filter { !it.muted && (counts[it.roomId] ?: 0) > 0 }.map {
+            Unread(it, counts.getValue(it.roomId), dao.latestIncoming(it.roomId, me, 1).firstOrNull()?.body)
+        }
+    }
+
     /** Uploads pending messages oldest-first. @return true when nothing is left to send. */
-    private suspend fun flush(roomId: String): Boolean {
-        for (m in dao.pending(roomId)) {
+    private suspend fun flush(): Boolean {
+        for (m in dao.pendingAll()) {
             try {
                 // Client-generated id + ignoreDuplicates => retrying is always safe.
                 supabase.postgrest.from("messages").upsert(InsertMessage(m.id, m.roomId, m.body)) {
@@ -186,36 +326,26 @@ class Repo(ctx: Context) {
                 return false // keep order: don't skip ahead of a message that failed transiently
             }
         }
-        return dao.pending(roomId).isEmpty()
+        return dao.pendingCount() == 0
     }
 
     /**
-     * Downloads everything newer than the cursor. Starts OVERLAP_MS before it, because a row's
-     * created_at is its transaction start time, so a slow transaction can commit "in the past".
-     * Upserts by id make the overlap harmless.
+     * Downloads everything newer than the cursor, across all my chats (RLS scopes the rows).
+     * Starts OVERLAP_MS before the cursor, because created_at is a transaction start time and a
+     * slow transaction can commit "in the past". Upserts by id make the overlap harmless.
      */
-    private suspend fun pull(roomId: String) {
+    private suspend fun pull() {
         var from = (prefs.cursor - OVERLAP_MS).coerceAtLeast(0L)
         while (true) {
             val batch = supabase.postgrest.from("messages").select {
-                filter {
-                    eq("room_id", roomId)
-                    gte("created_at", Instant.ofEpochMilli(from).toString())
-                }
+                filter { gte("created_at", Instant.ofEpochMilli(from).toString()) }
                 order("created_at", Order.ASCENDING)
                 limit(PAGE.toLong())
             }.decodeList<RemoteMessage>()
             if (batch.isEmpty()) return
 
             dao.upsertRemote(batch.map {
-                MessageEntity(
-                    id = it.id,
-                    roomId = it.roomId,
-                    senderId = it.senderId,
-                    body = it.body,
-                    createdAt = millis(it.createdAt),
-                    status = Status.SENT,
-                )
+                MessageEntity(it.id, it.roomId, it.senderId, it.body, millis(it.createdAt), Status.SENT)
             })
             val newest = millis(batch.last().createdAt)
             if (newest > prefs.cursor) prefs.cursor = newest
@@ -224,19 +354,22 @@ class Repo(ctx: Context) {
         }
     }
 
-    /** One full cycle: upload outbox, then download. @return true if both fully succeeded. */
-    suspend fun syncNow(roomId: String): Boolean = syncMutex.withLock {
-        val flushed = flush(roomId)
-        val pulled = try {
-            pull(roomId)
-            true
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w(TAG, "pull failed (${e.javaClass.simpleName})")
-            false
-        }
-        flushed && pulled
+    /** One full cycle: chat list, upload outbox, download. @return true if everything succeeded. */
+    suspend fun syncNow(): Boolean = syncMutex.withLock {
+        if (!hasSession()) return@withLock true
+        val chatsOk = attempt { refreshChats() }
+        val flushed = flush()
+        val pulled = attempt { pull() }
+        chatsOk && flushed && pulled
+    }
+
+    private suspend fun attempt(block: suspend () -> Unit): Boolean = try {
+        block(); true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "sync step failed (${e.javaClass.simpleName})")
+        false
     }
 
     private fun millis(iso: String): Long = OffsetDateTime.parse(iso).toInstant().toEpochMilli()

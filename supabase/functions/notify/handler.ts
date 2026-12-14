@@ -1,6 +1,6 @@
-// Sends a generic "new message" push to the other person in a room.
-// Triggered by a Supabase Database Webhook on INSERT into public.messages.
-// No message text ever goes into the push payload.
+// Sends a content-free push when (a) a message is inserted (to the other person in the room) or
+// (b) a chat request is created (to the person asked). Triggered by Supabase Database Webhooks on
+// INSERT into public.messages and public.chat_requests. No message text ever goes into the payload.
 //
 // Kept free of Deno globals so it can be unit-tested under Node (see handler.test.mjs).
 
@@ -121,21 +121,39 @@ export function createHandler(deps: Deps) {
     } catch {
       return json({ error: "bad_json" }, 400);
     }
-    if (payload?.type !== "INSERT" || payload?.table !== "messages" || !payload?.record) {
-      return json({ skipped: "not_a_message_insert" });
-    }
-    const roomId: string = payload.record.room_id;
-    const senderId: string = payload.record.sender_id;
+    if (payload?.type !== "INSERT" || !payload?.record) return json({ skipped: "not_an_insert" });
+
     const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    if (!uuid.test(roomId ?? "") || !uuid.test(senderId ?? "")) return json({ error: "bad_record" }, 400);
+    let recipientId: string;
+    let data: Record<string, string>;
+    let collapseKey: string;
 
-    // recipient = the other member of the room
-    const mRes = await rest(`room_members?room_id=eq.${roomId}&user_id=neq.${senderId}&select=user_id`);
-    if (!mRes.ok) return json({ error: "members_lookup_failed" }, 500);
-    const recipients: { user_id: string }[] = await mRes.json();
-    if (recipients.length === 0) return json({ skipped: "no_recipient" });
+    if (payload.table === "messages") {
+      const roomId: string = payload.record.room_id;
+      const senderId: string = payload.record.sender_id;
+      if (!uuid.test(roomId ?? "") || !uuid.test(senderId ?? "")) return json({ error: "bad_record" }, 400);
 
-    const tRes = await rest(`device_tokens?user_id=eq.${recipients[0].user_id}&select=token`);
+      // recipient = the other member of the room
+      const mRes = await rest(`room_members?room_id=eq.${roomId}&user_id=neq.${senderId}&select=user_id`);
+      if (!mRes.ok) return json({ error: "members_lookup_failed" }, 500);
+      const recipients: { user_id: string }[] = await mRes.json();
+      if (recipients.length === 0) return json({ skipped: "no_recipient" });
+      recipientId = recipients[0].user_id;
+      // room_id is an opaque id, not content: it lets the phone honour per-chat mute and open the right chat.
+      data = { type: "new_message", room_id: roomId };
+      collapseKey = `msg_${roomId}`;
+    } else if (payload.table === "chat_requests") {
+      if (payload.record.status !== "pending") return json({ skipped: "not_pending" });
+      const to: string = payload.record.to_user;
+      if (!uuid.test(to ?? "")) return json({ error: "bad_record" }, 400);
+      recipientId = to;
+      data = { type: "chat_request" };
+      collapseKey = "chat_request";
+    } else {
+      return json({ skipped: "unsupported_table" });
+    }
+
+    const tRes = await rest(`device_tokens?user_id=eq.${recipientId}&select=token`);
     if (!tRes.ok) return json({ error: "token_lookup_failed" }, 500);
     const tokens: { token: string }[] = await tRes.json();
     if (tokens.length === 0) return json({ skipped: "recipient_has_no_token" });
@@ -156,9 +174,9 @@ export function createHandler(deps: Deps) {
         body: JSON.stringify({
           message: {
             token,
-            // data-only: the app builds the (generic) notification text itself
-            data: { type: "new_message" },
-            android: { priority: "HIGH", collapse_key: "new_message", ttl: "86400s" },
+            // data-only: the app builds the notification text itself, from what it has downloaded
+            data,
+            android: { priority: "HIGH", collapse_key: collapseKey, ttl: "86400s" },
           },
         }),
       });

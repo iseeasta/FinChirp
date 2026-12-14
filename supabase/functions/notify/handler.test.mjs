@@ -64,7 +64,7 @@ test("sends one generic data-only push to the OTHER member, never including mess
   assert.ok(!fcm.init.body.includes("SECRET TEXT"), "payload must not contain message text");
   const sent = JSON.parse(fcm.init.body).message;
   assert.equal(sent.token, "tok_recipient_device_0001");
-  assert.deepEqual(sent.data, { type: "new_message" });
+  assert.deepEqual(sent.data, { type: "new_message", room_id: ROOM });
   assert.equal(sent.notification, undefined);
 });
 
@@ -114,8 +114,8 @@ test("skips cleanly when there is no recipient or no token", async () => {
 
 test("ignores other tables/events and rejects malformed ids (no injection into the REST query)", async () => {
   const { handler, calls } = setup();
-  assert.equal((await (await handler(hook({ table: "rooms" }))).json()).skipped, "not_a_message_insert");
-  assert.equal((await (await handler(hook({ type: "DELETE" }))).json()).skipped, "not_a_message_insert");
+  assert.equal((await (await handler(hook({ table: "rooms" }))).json()).skipped, "unsupported_table");
+  assert.equal((await (await handler(hook({ type: "DELETE" }))).json()).skipped, "not_an_insert");
   const bad = await handler(hook({ record: { room_id: "x&select=*", sender_id: SENDER } }));
   assert.equal(bad.status, 400);
   assert.equal(calls.length, 0);
@@ -126,4 +126,29 @@ test("safeEqual", () => {
   assert.ok(!safeEqual("abc", "abd"));
   assert.ok(!safeEqual("abc", "abcd"));
   assert.ok(!safeEqual("", "x"));
+});
+
+const reqHook = (record) =>
+  new Request("https://fn/notify", {
+    method: "POST",
+    headers: { "x-webhook-secret": "s3cret" },
+    body: JSON.stringify({ type: "INSERT", table: "chat_requests", record }),
+  });
+
+test("chat request: notifies the person asked, with no names or text", async () => {
+  const { handler, calls } = setup();
+  const res = await handler(reqHook({ id: "r1", from_user: SENDER, to_user: RECIP, status: "pending" }));
+  assert.deepEqual((await res.json()).results, { tok_re: "sent" });
+  assert.match(calls.find((c) => c.url.includes("device_tokens")).url, new RegExp(`user_id=eq.${RECIP}`));
+  assert.equal(calls.some((c) => c.url.includes("room_members")), false);
+  const sent = JSON.parse(calls.find((c) => c.url.includes("fcm.googleapis.com")).init.body).message;
+  assert.deepEqual(sent.data, { type: "chat_request" });
+  assert.equal(sent.notification, undefined);
+});
+
+test("chat request: ignores non-pending and malformed records", async () => {
+  const { handler, calls } = setup();
+  assert.equal((await (await handler(reqHook({ from_user: SENDER, to_user: RECIP, status: "accepted" }))).json()).skipped, "not_pending");
+  assert.equal((await handler(reqHook({ from_user: SENDER, to_user: "x&select=*", status: "pending" }))).status, 400);
+  assert.equal(calls.length, 0);
 });
