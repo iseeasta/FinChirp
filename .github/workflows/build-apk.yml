@@ -4,6 +4,9 @@ name: Build debug APK
 on:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -38,3 +41,11 @@ jobs:
           name: finchirp-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      - name: Publish APK to Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk FinChirp.apk
+          gh release delete latest --cleanup-tag --yes || true
+          gh release create latest FinChirp.apk --title "FinChirp latest build" --notes "Debug build of commit ${GITHUB_SHA::7}" --prerelease
