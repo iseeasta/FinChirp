@@ -70,7 +70,7 @@ fun AvatarArt(preset: Preset, size: Dp) {
         painter = painterResource(preset.resId),
         contentDescription = null,
         contentScale = ContentScale.Crop,
-        modifier = Modifier.size(size).clip(CircleShape),
+        modifier = Modifier.size(size).clip(avatarClip(size)),
     )
 }
 
@@ -81,8 +81,14 @@ fun Avatar(emoji: String?, color: Int, size: Dp = 48.dp) {
     if (preset != null) {
         AvatarArt(preset, size)
     } else {
-        Box(Modifier.size(size).clip(CircleShape).background(avatarColor(color)), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(size).clip(avatarClip(size)).background(avatarColor(color)), contentAlignment = Alignment.Center) {
             Text(emoji ?: "?", fontSize = (size.value * 0.5f).sp)
         }
     }
 }
+
+/** Circle by default, or a rounded square when the user picked that in Appearance. */
+@Composable
+fun avatarClip(size: Dp): androidx.compose.ui.graphics.Shape =
+    if (LocalAppSettings.current.avatarShape == com.finchirp.app.data.AvatarShape.Circle) CircleShape
+    else androidx.compose.foundation.shape.RoundedCornerShape(size * 0.28f)

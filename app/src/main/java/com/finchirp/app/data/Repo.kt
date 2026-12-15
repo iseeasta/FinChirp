@@ -253,6 +253,25 @@ class Repo(ctx: Context) {
     suspend fun listRequests(): List<RequestRow> = supabase.postgrest.rpc("list_chat_requests").decodeList<RequestRow>()
     suspend fun listBlocks(): List<BlockRow> = supabase.postgrest.rpc("list_blocks").decodeList<BlockRow>()
 
+    /** Blocks, declines any pending request and ends direct chats with that person (all server-side). */
+    suspend fun blockUser(username: String) {
+        supabase.postgrest.rpc("block_user", buildJsonObject { put("p_username", username) })
+    }
+
+    /** Local only: removes this chat's messages from this phone. The server copy is untouched. */
+    suspend fun clearLocalChat(roomId: String) {
+        dao.deleteRoom(roomId)
+    }
+
+    /** Local only: drops the message cache and downloads it again. Unsent messages are kept. */
+    suspend fun rebuildCache() {
+        dao.deleteAllSent()
+        prefs.cursor = 0L
+        syncNow()
+    }
+
+    fun observeMessageCount(): Flow<Int> = dao.observeCount()
+
     suspend fun unblock(username: String) {
         supabase.postgrest.rpc("unblock_user", buildJsonObject { put("p_username", username) })
     }

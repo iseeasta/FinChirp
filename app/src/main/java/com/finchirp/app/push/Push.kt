@@ -83,6 +83,7 @@ object Notifier {
         val nm = NotificationManagerCompat.from(app)
         if (!nm.areNotificationsEnabled()) return
         for (u in app.repo.unreadForNotification()) {
+            if (u.chat.isGroup && !st.notifyGroups) continue
             val (title, text) = when (st.preview) {
                 PreviewLevel.Hidden -> "FinChirp" to "You have a new message"
                 PreviewLevel.Sender -> (u.chat.partnerName ?: "FinChirp") to "New message"

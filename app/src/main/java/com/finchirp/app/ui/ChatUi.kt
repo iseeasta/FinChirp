@@ -93,8 +93,10 @@ fun ChatScreen(vm: MainViewModel) {
     val clipboard = LocalClipboardManager.current
     val settings by vm.settings.collectAsStateWithLifecycle()
 
+    val query = ui.chatSearch
+    val visible = if (!query.isNullOrBlank()) messages.filter { it.body.contains(query, ignoreCase = true) } else messages
     LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) state.animateScrollToItem(messages.lastIndex)
+        if (messages.isNotEmpty() && ui.chatSearch == null) state.animateScrollToItem(messages.lastIndex)
         vm.markRead()
     }
 
@@ -109,9 +111,12 @@ fun ChatScreen(vm: MainViewModel) {
         return
     }
 
+    val wallpapers by vm.wallpapers.collectAsStateWithLifecycle()
+    Box(Modifier.fillMaxSize()) {
+    ChatWallpaperLayer(wallpapers[chat.roomId] ?: 0, Modifier.fillMaxSize())
     Column(Modifier.fillMaxSize().imePadding()) {
         Row(
-            Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 4.dp, vertical = 6.dp),
+            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)).statusBarsPadding().padding(horizontal = 4.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = { vm.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
@@ -140,6 +145,21 @@ fun ChatScreen(vm: MainViewModel) {
             }
         }
 
+        if (query != null) {
+            OutlinedTextField(
+                value = query, onValueChange = { vm.setChatSearch(it) }, singleLine = true,
+                placeholder = { Text("Search in this chat") },
+                trailingIcon = { TextButton(onClick = { vm.back() }) { Text("Done") } },
+                shape = RoundedCornerShape(24.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+            if (query.isNotBlank()) Text(
+                "${visible.size} match${if (visible.size == 1) "" else "es"}",
+                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 20.dp),
+            )
+        }
+
         if (chat.waitingForPartner) {
             Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("Share this code. It works once and expires in 24 hours.", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -165,7 +185,7 @@ fun ChatScreen(vm: MainViewModel) {
             verticalArrangement = Arrangement.spacedBy(6.dp),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp),
         ) {
-            items(messages, key = { it.id }) { m ->
+            items(visible, key = { it.id }) { m ->
                 val mine = m.senderId == ui.myId
                 val who = if (chat.isGroup && !mine) ui.people[m.senderId]?.displayName ?: "Member" else null
                 when (m.kind) {
@@ -176,7 +196,7 @@ fun ChatScreen(vm: MainViewModel) {
                         onVote = { p, i -> vm.vote(p, i) },
                         onClose = { p -> vm.closePoll(p) },
                     )
-                    else -> Bubble(m, mine = mine, who = who, onRetry = { vm.retry(m.id) }, onLongPress = { selected = m })
+                    else -> Bubble(m, mine = mine, who = who, st = settings, onRetry = { vm.retry(m.id) }, onLongPress = { selected = m })
                 }
             }
         }
@@ -202,7 +222,7 @@ fun ChatScreen(vm: MainViewModel) {
             )
         }
         Row(
-            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)).navigationBarsPadding().padding(horizontal = 8.dp, vertical = 8.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
             if (chat.isGroup) {
@@ -245,6 +265,7 @@ fun ChatScreen(vm: MainViewModel) {
             ) { Icon(Icons.AutoMirrored.Filled.Send, "Send", tint = MaterialTheme.colorScheme.onPrimary) }
         }
     }
+    }
 }
 
 @Composable
@@ -258,13 +279,14 @@ private fun ShareCodeButton(code: String) {
 }
 
 @Composable
-private fun Bubble(m: MessageEntity, mine: Boolean, who: String?, onRetry: () -> Unit, onLongPress: () -> Unit) {
+private fun Bubble(m: MessageEntity, mine: Boolean, who: String?, st: com.finchirp.app.data.AppSettings, onRetry: () -> Unit, onLongPress: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
+    val (bg, fg) = bubbleColorsFor(st, mine)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
         Surface(
-            color = if (mine) scheme.primary.copy(alpha = 0.30f) else scheme.surfaceVariant,
-            contentColor = scheme.onSurface,
-            shape = RoundedCornerShape(20.dp),
+            color = bg,
+            contentColor = fg,
+            shape = bubbleShapeFor(st, mine),
             modifier = Modifier.widthIn(max = 300.dp).combinedClickable(
                 onClick = { if (m.status == Status.FAILED) onRetry() },
                 onLongClick = onLongPress,
@@ -273,17 +295,17 @@ private fun Bubble(m: MessageEntity, mine: Boolean, who: String?, onRetry: () ->
             Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
                 if (who != null) Text(who, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = scheme.primary)
                 Text(m.body)
+                val tick = if (mine && st.showTicks && m.status == Status.SENT) "  ✓" else ""
                 val meta = when (m.status) {
-                    Status.PENDING -> "${formatTime(m.createdAt)}  …"
+                    Status.PENDING -> (if (st.showTimestamps) formatTime(m.createdAt) else "") + "  …"
                     Status.FAILED -> "Failed. Tap to retry"
-                    else -> "${formatTime(m.createdAt)}${if (mine) "  ✓" else ""}"
+                    else -> (if (st.showTimestamps) formatTime(m.createdAt) else "") + tick
                 }
-                Text(
+                if (meta.isNotBlank()) Text(
                     meta,
                     fontSize = 11.sp,
                     modifier = Modifier.align(Alignment.End),
-                    color = if (m.status == Status.FAILED) scheme.error
-                    else scheme.onSurfaceVariant,
+                    color = if (m.status == Status.FAILED) scheme.error else fg.copy(alpha = 0.7f),
                 )
             }
         }

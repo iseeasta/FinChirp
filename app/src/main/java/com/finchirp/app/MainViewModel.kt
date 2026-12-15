@@ -47,7 +47,7 @@ enum class Tab { Chats, Search, Requests, Me }
 enum class Page {
     None, Chat, Settings, EditProfile, Blocked, Invite,
     Appearance, Notifications, Privacy, About, NewGroup, EditGroup, ChatInfo, NewPoll,
-    ChatSettings, Storage, Staff,
+    ChatSettings, Storage, Staff, Account, AvatarColour, ChatWallpaper,
 }
 enum class ChatFilter { All, Unread, Groups, Direct }
 
@@ -77,6 +77,7 @@ data class UiState(
     val announce: Boolean = false,
     val staff: List<com.finchirp.app.data.StaffRow> = emptyList(),
     val quote: String? = null,
+    val chatSearch: String? = null, // non-null while the in-chat search bar is open
     val hub: Boolean = false, // true while browsing sub-pages opened from the Settings hub
 )
 
@@ -87,6 +88,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = theApp.repo
     private val prefs = repo.prefs
     val settings = repo.settings.state
+    val wallpapers = repo.settings.wallpapers
+    fun setWallpaper(roomId: String, index: Int) = repo.settings.setWallpaper(roomId, index)
 
     private val _ui = MutableStateFlow(UiState())
     val ui: StateFlow<UiState> = _ui.asStateFlow()
@@ -243,7 +246,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openChat(roomId: String) {
-        _ui.update { it.copy(page = Page.Chat, roomId = roomId, error = null, polls = emptyMap(), announce = false, members = emptyList()) }
+        _ui.update { it.copy(page = Page.Chat, roomId = roomId, error = null, polls = emptyMap(), announce = false, members = emptyList(), chatSearch = null) }
         Notifier.clearRoom(theApp, roomId)
         viewModelScope.launch { refreshPeople(); refreshPolls() }
     }
@@ -268,21 +271,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun back() {
         _ui.update {
             when (it.page) {
-                Page.Chat -> it.copy(page = Page.None, roomId = null)
+                Page.Chat -> if (it.chatSearch != null) it.copy(chatSearch = null) else it.copy(page = Page.None, roomId = null)
                 Page.Blocked -> it.copy(page = Page.Privacy)
-                Page.Staff -> it.copy(page = Page.None)
                 Page.ChatInfo, Page.NewPoll -> it.copy(page = Page.Chat)
+                Page.ChatWallpaper -> it.copy(page = Page.ChatInfo)
                 Page.EditGroup -> it.copy(page = Page.ChatInfo)
-                Page.Appearance, Page.Notifications, Page.Privacy, Page.About, Page.ChatSettings, Page.Storage ->
+                Page.Appearance, Page.Notifications, Page.Privacy, Page.About, Page.ChatSettings, Page.Storage, Page.Account, Page.Staff ->
                     if (it.hub) it.copy(page = Page.Settings) else it.copy(page = Page.None)
                 Page.Settings -> it.copy(page = Page.None, hub = false)
-                Page.EditProfile -> if (it.hub) it.copy(page = Page.Settings) else it.copy(page = Page.None)
+                Page.EditProfile, Page.AvatarColour -> if (it.hub) it.copy(page = Page.Settings) else it.copy(page = Page.None)
                 Page.None -> it
                 else -> it.copy(page = Page.None, inviteCode = null)
             }.copy(error = null)
         }
     }
 
+    fun startChatSearch() = _ui.update { it.copy(page = Page.Chat, chatSearch = "") }
+    fun setChatSearch(q: String) = _ui.update { it.copy(chatSearch = q.take(40)) }
+    fun say(msg: String) = _ui.update { it.copy(info = msg) }
     fun clearInfo() = _ui.update { it.copy(info = null) }
     fun clearError() = _ui.update { it.copy(error = null) }
 
@@ -435,6 +441,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setMuted(roomId: String, muted: Boolean) = viewModelScope.launch { repo.setMuted(roomId, muted) }
+
+    fun blockPartner(username: String) = launchBusy {
+        repo.blockUser(username)
+        refreshChatsQuiet()
+        _ui.update { it.copy(page = Page.None, roomId = null, info = "Blocked @$username") }
+    }
+
+    fun clearLocalChat(roomId: String) = viewModelScope.launch {
+        repo.clearLocalChat(roomId)
+        _ui.update { it.copy(info = "Cleared on this phone") }
+    }
+
+    fun rebuildCache() = launchBusy {
+        repo.rebuildCache()
+        _ui.update { it.copy(info = "Messages re-downloaded") }
+    }
+
+    val messageCount: StateFlow<Int> = repo.observeMessageCount()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
     fun leaveChat(roomId: String) = launchBusy {
         repo.leaveRoom(roomId)

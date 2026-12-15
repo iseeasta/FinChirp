@@ -8,22 +8,44 @@ import kotlinx.coroutines.flow.asStateFlow
 enum class ThemeMode { System, Light, Dark, Black }
 enum class HomeLayout { Grid, List }
 enum class PreviewLevel { Hidden, Sender, Full }
+enum class BubbleShape { Round, Soft, Square }
+enum class BubbleColor { Accent, Neutral, Solid }
+enum class Density { Comfortable, Compact }
+enum class AvatarShape { Circle, Rounded }
+enum class Scenery { Off, Subtle, Rich }
 
 /**
  * Everything the user can customise. Stored ONLY on this phone: the server never sees any of it.
  */
 data class AppSettings(
+    // appearance
     val theme: ThemeMode = ThemeMode.Dark,
     val accent: Int = 0,                 // index into the accent palette
     val layout: HomeLayout = HomeLayout.List,
-    val textSize: Int = 1,               // 0 small, 1 normal, 2 large
+    val textSize: Int = 1,               // 0 small, 1 normal, 2 large, 3 extra large
+    val scenery: Scenery = Scenery.Subtle,
+    val density: Density = Density.Comfortable,
+    val avatarShape: AvatarShape = AvatarShape.Circle,
+    val navLabels: Boolean = true,
+    // chat
+    val bubbleShape: BubbleShape = BubbleShape.Round,
+    val bubbleColor: BubbleColor = BubbleColor.Accent,
+    val showTimestamps: Boolean = true,
+    val showTicks: Boolean = true,
+    val enterSends: Boolean = false,
+    val showPreviews: Boolean = true,    // last-message text in the chat list
+    val showUnreadBadges: Boolean = true,
+    // notifications
     val notifyMessages: Boolean = true,
+    val notifyGroups: Boolean = true,
     val notifyRequests: Boolean = true,
     val preview: PreviewLevel = PreviewLevel.Hidden,
     val quietEnabled: Boolean = false,
     val quietStart: Int = 22,            // hour of day, 0..23
     val quietEnd: Int = 7,
-    val enterSends: Boolean = false,
+    // privacy
+    val secureScreen: Boolean = false,   // blocks screenshots and hides the app in the recents list
+    val appLock: Boolean = false,        // fingerprint / device credential on open
 ) {
     fun isQuietAt(hour: Int): Boolean {
         if (!quietEnabled || quietStart == quietEnd) return false
@@ -53,29 +75,52 @@ class SettingsStore(ctx: Context) {
             accent = sp.getInt("accent", d.accent),
             layout = enumOf("layout", d.layout),
             textSize = sp.getInt("textSize", d.textSize),
+            scenery = enumOf("scenery", d.scenery),
+            density = enumOf("density", d.density),
+            avatarShape = enumOf("avatarShape", d.avatarShape),
+            navLabels = sp.getBoolean("navLabels", d.navLabels),
+            bubbleShape = enumOf("bubbleShape", d.bubbleShape),
+            bubbleColor = enumOf("bubbleColor", d.bubbleColor),
+            showTimestamps = sp.getBoolean("showTimestamps", d.showTimestamps),
+            showTicks = sp.getBoolean("showTicks", d.showTicks),
+            enterSends = sp.getBoolean("enterSends", d.enterSends),
+            showPreviews = sp.getBoolean("showPreviews", d.showPreviews),
+            showUnreadBadges = sp.getBoolean("showUnreadBadges", d.showUnreadBadges),
             notifyMessages = sp.getBoolean("notifyMessages", d.notifyMessages),
+            notifyGroups = sp.getBoolean("notifyGroups", d.notifyGroups),
             notifyRequests = sp.getBoolean("notifyRequests", d.notifyRequests),
             preview = enumOf("preview", d.preview),
             quietEnabled = sp.getBoolean("quietEnabled", d.quietEnabled),
             quietStart = sp.getInt("quietStart", d.quietStart),
             quietEnd = sp.getInt("quietEnd", d.quietEnd),
-            enterSends = sp.getBoolean("enterSends", d.enterSends),
+            secureScreen = sp.getBoolean("secureScreen", d.secureScreen),
+            appLock = sp.getBoolean("appLock", d.appLock),
         )
     }
 
     private fun write(s: AppSettings) {
         sp.edit()
-            .putString("theme", s.theme.name)
-            .putInt("accent", s.accent)
-            .putString("layout", s.layout.name)
-            .putInt("textSize", s.textSize)
-            .putBoolean("notifyMessages", s.notifyMessages)
-            .putBoolean("notifyRequests", s.notifyRequests)
-            .putString("preview", s.preview.name)
-            .putBoolean("quietEnabled", s.quietEnabled)
-            .putInt("quietStart", s.quietStart)
-            .putInt("quietEnd", s.quietEnd)
-            .putBoolean("enterSends", s.enterSends)
+            .putString("theme", s.theme.name).putInt("accent", s.accent).putString("layout", s.layout.name)
+            .putInt("textSize", s.textSize).putString("scenery", s.scenery.name).putString("density", s.density.name)
+            .putString("avatarShape", s.avatarShape.name).putBoolean("navLabels", s.navLabels)
+            .putString("bubbleShape", s.bubbleShape.name).putString("bubbleColor", s.bubbleColor.name)
+            .putBoolean("showTimestamps", s.showTimestamps).putBoolean("showTicks", s.showTicks)
+            .putBoolean("enterSends", s.enterSends).putBoolean("showPreviews", s.showPreviews)
+            .putBoolean("showUnreadBadges", s.showUnreadBadges)
+            .putBoolean("notifyMessages", s.notifyMessages).putBoolean("notifyGroups", s.notifyGroups)
+            .putBoolean("notifyRequests", s.notifyRequests).putString("preview", s.preview.name)
+            .putBoolean("quietEnabled", s.quietEnabled).putInt("quietStart", s.quietStart).putInt("quietEnd", s.quietEnd)
+            .putBoolean("secureScreen", s.secureScreen).putBoolean("appLock", s.appLock)
             .apply()
+    }
+
+    // Per-chat wallpaper index (0 = none). Phone-only, so it lives outside AppSettings.
+    private val wp = ctx.getSharedPreferences("finchirp_wallpapers", Context.MODE_PRIVATE)
+    private val _wallpapers = MutableStateFlow(wp.all.mapNotNull { (k, v) -> (v as? Int)?.let { k to it } }.toMap())
+    val wallpapers: StateFlow<Map<String, Int>> = _wallpapers.asStateFlow()
+
+    fun setWallpaper(roomId: String, index: Int) {
+        wp.edit().putInt(roomId, index).apply()
+        _wallpapers.value = _wallpapers.value + (roomId to index)
     }
 }

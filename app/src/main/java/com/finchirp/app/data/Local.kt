@@ -140,6 +140,12 @@ interface MessageDao {
 
     @Query("DELETE FROM messages WHERE roomId = :roomId")
     suspend fun deleteRoom(roomId: String)
+
+    @Query("DELETE FROM messages WHERE status = 1")
+    suspend fun deleteAllSent()
+
+    @Query("SELECT COUNT(*) FROM messages")
+    fun observeCount(): Flow<Int>
 }
 
 @Dao

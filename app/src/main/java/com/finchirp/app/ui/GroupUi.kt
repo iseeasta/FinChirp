@@ -22,6 +22,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.Icon
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -120,6 +124,8 @@ fun ChatInfoScreen(vm: MainViewModel) {
     val chat = chats.firstOrNull { it.chat.roomId == ui.roomId }?.chat
     var confirm by remember { mutableStateOf(false) }
     var addDialog by remember { mutableStateOf(false) }
+    var confirmClear by remember { mutableStateOf(false) }
+    var confirmBlock by remember { mutableStateOf(false) }
 
     if (chat == null) {
         Box(Modifier.fillMaxSize(), Alignment.Center) { Button(onClick = { vm.back() }) { Text("Back") } }
@@ -149,12 +155,21 @@ fun ChatInfoScreen(vm: MainViewModel) {
                     OutlinedButton(onClick = { vm.openPage(Page.EditGroup) }) { Text("Edit name and icon") }
                 }
             }
-            Spacer(Modifier.height(16.dp))
-            MenuCard {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Mute notifications", Modifier.weight(1f), fontWeight = FontWeight.Medium)
-                    Switch(checked = chat.muted, onCheckedChange = { vm.setMuted(chat.roomId, it) })
-                }
+            Spacer(Modifier.height(18.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                InfoTile(Icons.Default.Search, "Search", Modifier.weight(1f)) { vm.startChatSearch() }
+                InfoTile(
+                    if (chat.muted) Icons.Default.NotificationsOff else Icons.Default.Notifications,
+                    if (chat.muted) "Unmute" else "Mute", Modifier.weight(1f), selected = chat.muted,
+                ) { vm.setMuted(chat.roomId, !chat.muted) }
+                InfoTile(Icons.Default.Wallpaper, "Wallpaper", Modifier.weight(1f)) { vm.openPage(Page.ChatWallpaper) }
+            }
+            Spacer(Modifier.height(10.dp))
+            GroupCard {
+                SwitchRow(
+                    "Notifications", if (chat.muted) "Muted: no alerts from this chat" else "On",
+                    !chat.muted, Icons.Default.Notifications,
+                ) { vm.setMuted(chat.roomId, !it) }
             }
 
             if (chat.isGroup) {
@@ -193,11 +208,17 @@ fun ChatInfoScreen(vm: MainViewModel) {
             }
 
             Spacer(Modifier.height(24.dp))
-            OutlinedButton(onClick = { confirm = true }, modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    if (chat.isGroup) "Leave group" else "End chat for both of us",
-                    color = MaterialTheme.colorScheme.error,
-                )
+            GroupCard {
+                NavRow(Icons.Default.DeleteSweep, "Clear chat", "Removes the messages from this phone only", danger = true) { confirmClear = true }
+                if (!chat.isGroup && !chat.waitingForPartner && chat.partnerUsername != null) {
+                    RowDivider()
+                    NavRow(Icons.Default.Block, "Block @${chat.partnerUsername}", "Ends this chat and stops requests", danger = true) { confirmBlock = true }
+                }
+                RowDivider()
+                NavRow(
+                    if (chat.isGroup) Icons.AutoMirrored.Filled.ExitToApp else Icons.Default.Close,
+                    if (chat.isGroup) "Leave group" else "End chat for both of us", null, danger = true,
+                ) { confirm = true }
             }
             if (chat.isGroup && chat.isAdmin) {
                 Spacer(Modifier.height(8.dp))
@@ -233,6 +254,25 @@ fun ChatInfoScreen(vm: MainViewModel) {
                 }
             },
             dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
+        )
+    }
+
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("Clear this chat?") },
+            text = { Text("Messages are removed from this phone only. The other side keeps theirs, and new messages still arrive.") },
+            confirmButton = { TextButton(onClick = { confirmClear = false; vm.clearLocalChat(chat.roomId) }) { Text("Clear", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
+        )
+    }
+    if (confirmBlock && chat.partnerUsername != null) {
+        AlertDialog(
+            onDismissRequest = { confirmBlock = false },
+            title = { Text("Block @${chat.partnerUsername}?") },
+            text = { Text("The chat is deleted for both of you and they can't send you requests. You can unblock them in Privacy & Security.") },
+            confirmButton = { TextButton(onClick = { confirmBlock = false; vm.blockPartner(chat.partnerUsername!!) }) { Text("Block", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { confirmBlock = false }) { Text("Cancel") } },
         )
     }
 
@@ -305,5 +345,47 @@ fun PollForm(vm: MainViewModel) {
             enabled = !ui.busy,
             modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(20.dp),
         ) { Text(if (ui.busy) "Please wait…" else "Post poll") }
+    }
+}
+
+
+@Composable
+private fun InfoTile(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, modifier: Modifier, selected: Boolean = false, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Column(
+        modifier.clip(RoundedCornerShape(18.dp)).background(if (selected) scheme.primary.copy(alpha = 0.2f) else scheme.surfaceVariant)
+            .clickable(onClick = onClick).padding(vertical = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(icon, null, tint = scheme.primary)
+        Spacer(Modifier.height(4.dp))
+        Text(label, style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+@Composable
+fun ChatWallpaperScreen(vm: MainViewModel) {
+    val ui by vm.ui.collectAsStateWithLifecycle()
+    val wallpapers by vm.wallpapers.collectAsStateWithLifecycle()
+    val room = ui.roomId ?: return
+    val current = wallpapers[room] ?: 0
+    SettingsPage("Wallpaper", onBack = { vm.back() }) {
+        Footnote("Only you see this, and it's stored on this phone.")
+        WallpaperNames.chunked(3).forEachIndexed { r, names ->
+            Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                names.forEachIndexed { c, name ->
+                    val i = r * 3 + c
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(
+                            Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(16.dp))
+                                .border(if (i == current) 3.dp else 1.dp, if (i == current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
+                                .clickable { vm.setWallpaper(room, i) },
+                        ) { ChatWallpaperLayer(i, Modifier.fillMaxSize()) }
+                        Spacer(Modifier.height(4.dp))
+                        Text(name, style = MaterialTheme.typography.labelMedium, color = if (i == current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
     }
 }
