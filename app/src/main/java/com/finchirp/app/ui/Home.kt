@@ -315,7 +315,7 @@ private fun SearchTab(vm: MainViewModel, chats: List<ChatItem>) {
                         (it.lastBody ?: "").lowercase().contains(q)
                 }
                 when {
-                    q.isEmpty() -> Footnote("Searches chat names, usernames and the latest message of each chat, on this phone only.")
+                    q.isEmpty() -> Unit
                     hits.isEmpty() -> Text("No chats match.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
                     else -> LazyColumn { items(hits, key = { it.chat.roomId }) {
                         ChatRowItem(it, settings.density == Density.Compact, true, settings.showUnreadBadges) { vm.openChat(it.chat.roomId) }
@@ -347,15 +347,14 @@ private fun SearchTab(vm: MainViewModel, chats: List<ChatItem>) {
                     item {
                         Text("Quick links", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            QuickTile("Contacts", Icons.Default.Contacts, Modifier.weight(1f)) { vm.setFilter(ChatFilter.Direct) }
-                            QuickTile("Groups", Icons.Default.Groups, Modifier.weight(1f)) { vm.setFilter(ChatFilter.Groups) }
+                            QuickTile("Contacts", Icons.Default.Contacts, Modifier.weight(1f)) { vm.openPage(Page.Contacts) }
+                            QuickTile("Groups", Icons.Default.Groups, Modifier.weight(1f)) { vm.openPage(Page.Groups) }
                         }
                         Spacer(Modifier.height(12.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             QuickTile("Invite code", Icons.Default.VpnKey, Modifier.weight(1f)) { vm.openPage(Page.Invite) }
                             QuickTile("Blocked", Icons.Default.Block, Modifier.weight(1f)) { vm.openPage(Page.Blocked) }
                         }
-                        Footnote("Type the start of a username (3+ characters). People can switch off being findable, so an empty result doesn't mean someone doesn't exist.")
                     }
                 }
                 results.isEmpty() -> Text("No one found.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))

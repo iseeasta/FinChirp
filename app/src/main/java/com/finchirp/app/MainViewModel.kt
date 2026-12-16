@@ -47,7 +47,7 @@ enum class Tab { Chats, Search, Requests, Me }
 enum class Page {
     None, Chat, EditProfile, Blocked, Invite,
     Appearance, Notifications, Privacy, About, NewGroup, EditGroup, ChatInfo, NewPoll,
-    ChatSettings, Storage, Staff, ChatWallpaper,
+    ChatSettings, Storage, Staff, ChatWallpaper, Groups, Contacts,
 }
 enum class ChatFilter { All, Unread, Groups, Direct }
 
@@ -281,6 +281,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 viewModelScope.launch { runCatching { loadMembers() } }
                 loadPartnerStyle()
             }
+            Page.Contacts -> loadContacts()
             Page.Staff -> viewModelScope.launch { runCatching { repo.listStaff() }.onSuccess { l -> _ui.update { it.copy(staff = l) } } }
             else -> {}
         }
@@ -294,7 +295,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 Page.ChatInfo, Page.NewPoll -> it.copy(page = Page.Chat)
                 Page.ChatWallpaper -> it.copy(page = Page.ChatInfo)
                 Page.EditGroup -> it.copy(page = Page.ChatInfo)
-                Page.Appearance, Page.Notifications, Page.Privacy, Page.About, Page.ChatSettings, Page.Storage, Page.Staff, Page.EditProfile ->
+                Page.Appearance, Page.Notifications, Page.Privacy, Page.About, Page.ChatSettings, Page.Storage, Page.Staff, Page.EditProfile, Page.Groups, Page.Contacts ->
                     it.copy(page = Page.None)
                 Page.None -> it
                 else -> it.copy(page = Page.None, inviteCode = null)
@@ -625,6 +626,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         repo.settings.update(change)
 
     // ───── session lost ─────
+
+    fun deleteMyMessages() = launchBusy {
+        runCatching { repo.deleteMyMessages() }
+            .onSuccess { n -> _ui.update { it.copy(info = if (n == 0) "You had no messages on the server." else "Deleted $n of your messages from the server.") } }
+            .onFailure { fail("Couldn't delete your messages. Check your connection and try again.") }
+    }
+
+    fun deleteAccount() = launchBusy {
+        runCatching { repo.deleteAccount() }
+            .onSuccess { _ui.update { UiState(stage = Stage.NeedProfile) } }
+            .onFailure { fail("Couldn't delete your account. Nothing was changed. Try again.") }
+    }
 
     fun startOver() = launchBusy {
         repo.wipeLocal()

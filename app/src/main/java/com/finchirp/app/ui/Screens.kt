@@ -136,6 +136,8 @@ fun FinChirpApp(vm: MainViewModel) {
                     Page.EditProfile -> EditProfileScreen(vm)
                     Page.Blocked -> BlockedScreen(vm)
                     Page.Invite -> InviteScreen(vm)
+                    Page.Groups -> GroupsScreen(vm)
+                    Page.Contacts -> ContactsScreen(vm)
                 }
             }
             SnackbarHost(

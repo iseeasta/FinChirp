@@ -456,6 +456,23 @@ class Repo(ctx: Context) {
         prefs.pushToken = token
     }
 
+    /** Deletes only my own messages on the server, then re-syncs the local cache. Returns how many were removed. */
+    suspend fun deleteMyMessages(): Int {
+        val n = supabase.postgrest.rpc("delete_my_messages").decodeAs<Int>()
+        rebuildCache()
+        return n
+    }
+
+    /** Erases my account on the server (profile, chats I'm in, messages, photos), then signs out and wipes this phone. */
+    suspend fun deleteAccount() {
+        val uid = myId() ?: error("not signed in")
+        // Photos live in Storage; SQL deletes don't remove backend files, so remove them first.
+        runCatching { supabase.storage.from("profile").delete("$uid/avatar.jpg", "$uid/banner.jpg") }
+        supabase.postgrest.rpc("delete_my_account")
+        runCatching { supabase.auth.signOut() }
+        wipeLocal()
+    }
+
     suspend fun wipeLocal() {
         db.clearAllTables()
         prefs.clear()

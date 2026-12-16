@@ -382,10 +382,11 @@ fun PrivacyScreen(vm: MainViewModel) {
     SettingsPage("Privacy & Security", onBack = { vm.back() }) {
         SubHeading("Who can find you")
         GroupCard {
+            val findable = ui.me?.discoverable ?: true
             SwitchRow(
-                "Findable by username",
-                "Off = nobody can find you in search. People can still reach you with an invite code, or add you to a group if you're already their contact.",
-                ui.me?.discoverable ?: true, Icons.Default.PersonSearch,
+                "Show me in search",
+                if (findable) "Others can find you by @${ui.me?.username ?: "username"}" else "Hidden. Invite codes still work.",
+                findable, Icons.Default.PersonSearch,
             ) { v -> vm.setDiscoverable(v) }
             RowDivider()
             NavRow(Icons.Default.Block, "Blocked people", "See and unblock") { vm.openPage(Page.Blocked) }
@@ -393,7 +394,7 @@ fun PrivacyScreen(vm: MainViewModel) {
         SubHeading("This phone")
         GroupCard {
             SwitchRow(
-                "App lock", "Ask for fingerprint, face or screen lock each time the app opens.",
+                "App lock", "Fingerprint, face or screen lock",
                 s.appLock, Icons.Default.Fingerprint,
             ) { v ->
                 if (!v) vm.updateSettings { it.copy(appLock = false) }
@@ -407,15 +408,10 @@ fun PrivacyScreen(vm: MainViewModel) {
             }
             RowDivider()
             SwitchRow(
-                "Hide app content", "Blocks screenshots and screen recording, and hides the app in the recent-apps view.",
+                "Hide app content", "No screenshots, hidden in recent apps",
                 s.secureScreen, Icons.Default.VisibilityOff,
             ) { v -> vm.updateSettings { it.copy(secureScreen = v) } }
         }
-        SubHeading("Honest limits")
-        Footnote(
-            "Messages are protected in transit and by access rules, but they are not end-to-end encrypted yet, " +
-                "so the server operator could technically read them. End-to-end encryption, device management and backups are planned, not built."
-        )
     }
 }
 
@@ -425,26 +421,58 @@ fun PrivacyScreen(vm: MainViewModel) {
 fun StorageScreen(vm: MainViewModel) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     val count by vm.messageCount.collectAsStateWithLifecycle()
+    var confirmMessages by remember { mutableStateOf(false) }
+    var confirmAccount by remember { mutableStateOf(false) }
+    var typed by remember { mutableStateOf("") }
+    val username = ui.me?.username ?: ""
     SettingsPage("Storage and Data", onBack = { vm.back() }) {
         SubHeading("On this phone")
         GroupCard {
             InfoRow("Messages cached", "$count", "Kept so chats open instantly and work offline.")
             RowDivider()
-            NavRow(Icons.Default.Refresh, "Rebuild message cache", "Deletes the local copy and downloads it again. Unsent messages are kept.") { vm.rebuildCache() }
+            NavRow(Icons.Default.Refresh, "Rebuild message cache", "Download everything again. Unsent messages are kept.") { vm.rebuildCache() }
             RowDivider()
             NavRow(Icons.Default.History, "Clear recent searches", if (ui.recent.isEmpty()) "Nothing to clear" else "${ui.recent.size} saved") { vm.clearRecent() }
         }
         SubHeading("On the server")
         GroupCard {
-            InfoRow("Profile", "Username, name, avatar, bio", null)
+            InfoRow("Profile", "Name, photo, bio", null)
             RowDivider()
-            InfoRow("Messages", "Until a chat ends", "Ending a chat deletes its messages for everyone in it.")
+            InfoRow("Messages", "Kept until a chat ends", null)
             RowDivider()
-            InfoRow("Photos, files, voice", "Coming", "Will arrive with limits per file and per person, and automatic deletion after 7 days.")
+            InfoRow("Photos, files, voice", "Coming soon", null)
         }
-        SubHeading("Never leaves your phone")
-        Footnote("Every setting in this app, per-chat wallpapers, read state and muted chats.")
+        SubHeading("Delete your data")
+        GroupCard {
+            NavRow(Icons.Default.DeleteSweep, "Delete my messages", "Removes every message you sent from the server", danger = true) { confirmMessages = true }
+            RowDivider()
+            NavRow(Icons.Default.PersonRemove, "Delete my account", "Erases your profile, chats and messages", danger = true) { typed = ""; confirmAccount = true }
+        }
     }
+    if (confirmMessages) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { confirmMessages = false },
+        title = { Text("Delete your messages?") },
+        text = { Text("Every message you sent is removed from the server and disappears for the people in those chats. Copies already on other people's phones can't be removed. Your account and chats stay.") },
+        confirmButton = { TextButton(onClick = { confirmMessages = false; vm.deleteMyMessages() }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(onClick = { confirmMessages = false }) { Text("Cancel") } },
+    )
+    if (confirmAccount) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { confirmAccount = false },
+        title = { Text("Delete your account?") },
+        text = {
+            Column {
+                Text("This permanently erases your profile, your photos, your chats and every message you sent. It can't be undone, and @$username becomes available to anyone. Copies already on other people's phones can't be removed.")
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(typed, { typed = it }, singleLine = true, label = { Text("Type $username to confirm") })
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = typed.trim().equals(username, ignoreCase = true) && !ui.busy, onClick = { confirmAccount = false; vm.deleteAccount() }) {
+                Text("Delete forever", color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = { TextButton(onClick = { confirmAccount = false }) { Text("Cancel") } },
+    )
 }
 
 // ───────────────────────── about ─────────────────────────
@@ -454,21 +482,74 @@ fun AboutScreen(vm: MainViewModel) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
     val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "?" }
+    var tab by rememberSaveable { mutableStateOf(0) }
+    val icon = remember { runCatching { AppIcons[currentIcon(ctx)].tile }.getOrNull() }
     SettingsPage("About", onBack = { vm.back() }) {
         GroupCard {
-            InfoRow("FinChirp", "v$version", "Simple chats, kept private.")
-            RowDivider()
-            InfoRow("Signed in as", "@${ui.me?.username ?: ""}", "Username is fixed. It can't be changed after signing up.")
-            RowDivider()
-            InfoRow("Role", (ui.me?.role ?: "user").replaceFirstChar { it.uppercase() }, "Set on the server only. The app can't grant it.")
-            RowDivider()
-            InfoRow("Sign-in", "Anonymous (this phone)", "Clearing app data or uninstalling loses the account until Google sign-in and recovery are added.")
+            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (icon != null) {
+                    androidx.compose.foundation.Image(painterResource(icon), null, Modifier.size(60.dp).clip(RoundedCornerShape(18.dp)))
+                    Spacer(Modifier.width(16.dp))
+                }
+                Column {
+                    Text("FinChirp", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    Text("Version $version", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Simple chats, kept private.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                }
+            }
         }
-        SubHeading("Your data")
-        Footnote(
-            "On the server: your username, display name, avatar, bio, and chat messages (deleted for everyone when a chat ends). " +
-                "On this phone only: appearance, notification and privacy settings, wallpapers, muted chats, read state and your login."
-        )
+        Spacer(Modifier.height(12.dp))
+        ChipRow {
+            listOf("Features", "Coming soon", "Account").forEachIndexed { i, t -> FcChip(t, tab == i) { tab = i } }
+        }
+        Spacer(Modifier.height(12.dp))
+        when (tab) {
+            0 -> GroupCard {
+                AboutItem(Icons.Default.AlternateEmail, "Usernames, not phone numbers", "Find people by @username and send a chat request. They accept, decline or block.")
+                RowDivider()
+                AboutItem(Icons.Default.Groups, "Chats and groups", "One-to-one chats and groups of up to 30, with admins and roles.")
+                RowDivider()
+                AboutItem(Icons.Default.Poll, "Polls and announcements", "Ask the group a question, vote live, pin an announcement.")
+                RowDivider()
+                AboutItem(Icons.Default.CloudOff, "Works offline", "Messages are saved on your phone first and sent when you're back online.")
+                RowDivider()
+                AboutItem(Icons.Default.Search, "Search, mute, wallpapers", "Search inside a chat, mute it, block people, and set a wallpaper per chat.")
+                RowDivider()
+                AboutItem(Icons.Default.Brush, "Make it yours", "Profile banners, animated borders and photos, 16 app icons and 7 colour themes.")
+                RowDivider()
+                AboutItem(Icons.Default.Fingerprint, "App lock and screen privacy", "Unlock with fingerprint, face or screen lock. Block screenshots.")
+                RowDivider()
+                AboutItem(Icons.Default.NotificationsOff, "Quiet hours", "Choose what notifies you and when, down to message previews.")
+            }
+            1 -> GroupCard {
+                AboutItem(Icons.Default.PermMedia, "Photos, voice, files", "Planned, with size limits and automatic deletion after 7 days.")
+                RowDivider()
+                AboutItem(Icons.Default.AccountCircle, "Google sign-in and recovery", "Planned: get your account back after a reinstall or on a new phone.")
+                RowDivider()
+                AboutItem(Icons.Default.Lock, "End-to-end encryption", "Planned. Today messages are protected in transit and by access rules, but the server operator could technically read them.")
+                RowDivider()
+                AboutItem(Icons.Default.Flag, "Reporting and moderation", "Planned: report a message and have staff review it.")
+            }
+            else -> GroupCard {
+                InfoRow("Signed in as", "@${ui.me?.username ?: ""}", "Your username is fixed.")
+                RowDivider()
+                InfoRow("Role", (ui.me?.role ?: "user").replaceFirstChar { it.uppercase() }, null)
+                RowDivider()
+                InfoRow("Sign-in", "This phone", "Clearing app data or uninstalling loses the account until Google sign-in is added.")
+            }
+        }
+    }
+}
+
+@Composable
+private fun AboutItem(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, body: String) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.Top) {
+        IconBadge(icon)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.Medium)
+            Text(body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 
