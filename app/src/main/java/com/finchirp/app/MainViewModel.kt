@@ -217,7 +217,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (avatarJpeg != null) fixed = fixed.copy(emoji = "@c:$uid:${repo.uploadProfilePhoto("avatar", avatarJpeg)}")
             if (bannerJpeg != null) fixed = fixed.copy(banner = "c:$uid:${repo.uploadProfilePhoto("banner", bannerJpeg)}")
         } catch (e: Exception) {
-            return@launchBusy fail("Couldn't upload the photo. Check your connection and try again.")
+            val detail = (e.message ?: "").lineSequence().firstOrNull()?.take(120).orEmpty()
+            return@launchBusy fail(
+                if (e is java.io.IOException && e !is io.ktor.client.plugins.ResponseException) "Couldn't upload the photo. Check your connection and try again."
+                else "The server rejected the photo. $detail"
+            )
         }
         val res = repo.saveProfile(fixed)
         if (!res.ok) return@launchBusy fail(profileError(res))
