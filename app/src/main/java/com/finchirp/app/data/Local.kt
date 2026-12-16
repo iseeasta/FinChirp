@@ -212,6 +212,10 @@ data class MyProfile(
     val discoverable: Boolean,
     /** user | moderator | admin. Set by the server only; shown here so the app can reveal staff screens. */
     val role: String = "user",
+    /** "p:<preset>" or "c:<user id>:<version>" (custom photo in storage). */
+    val banner: String = "p:night",
+    /** none | glow | spin | pulse | sakura | neon | rainbow */
+    val border: String = "glow",
 )
 
 /** Identity-level state. Wiped when you start over. Contains no secrets (the login session is kept by supabase-kt). */
@@ -234,6 +238,11 @@ class Prefs(ctx: Context) {
     var profile: MyProfile?
         get() = str("profile")?.let { runCatching { json.decodeFromString<MyProfile>(it) }.getOrNull() }
         set(v) = put("profile", v?.let { json.encodeToString(it) })
+
+    /** The avatar picked for me at sign-up (phone-only), so "use my assigned avatar" can switch back after a custom photo. */
+    var assignedAvatar: String?
+        get() = str("assignedAvatar")
+        set(v) = put("assignedAvatar", v)
 
     /** epoch millis of the newest server message stored (one cursor covers every chat) */
     var cursor: Long

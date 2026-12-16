@@ -31,6 +31,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -82,31 +83,26 @@ fun HomeScreen(vm: MainViewModel) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     var sheet by remember { mutableStateOf(false) }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        bottomBar = {
-            FcBottomBar(
-                items = listOf(
-                    NavItem(Icons.Default.ChatBubble, "Chats", dot = chats.any { it.unread > 0 }),
-                    NavItem(Icons.Default.Search, "Search"),
-                    NavItem(Icons.Default.Mail, "Requests", badge = badge),
-                    NavItem(Icons.Default.Person, "Me"),
-                ),
-                selected = ui.tab.ordinal,
-                showLabels = settings.navLabels,
-                onSelect = { vm.selectTab(Tab.entries[it]) },
-                onPlus = { sheet = true },
-            )
-        },
-    ) { pad ->
-        Box(Modifier.fillMaxSize().padding(pad)) {
-            when (ui.tab) {
-                Tab.Chats -> ChatsTab(vm, chats)
-                Tab.Search -> SearchTab(vm, chats)
-                Tab.Requests -> RequestsTab(vm)
-                Tab.Me -> MeTab(vm)
-            }
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        when (ui.tab) {
+            Tab.Chats -> ChatsTab(vm, chats)
+            Tab.Search -> SearchTab(vm, chats)
+            Tab.Requests -> RequestsTab(vm)
+            Tab.Me -> MeTab(vm)
         }
+        FcBottomBar(
+            items = listOf(
+                NavItem(Icons.Default.ChatBubble, "Chats", dot = chats.any { it.unread > 0 }),
+                NavItem(Icons.Default.Search, "Search"),
+                NavItem(Icons.Default.Mail, "Requests", badge = badge),
+                NavItem(Icons.Default.Person, "Me"),
+            ),
+            selected = ui.tab.ordinal,
+            showLabels = settings.navLabels,
+            onSelect = { vm.selectTab(Tab.entries[it]) },
+            onPlus = { sheet = true },
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
     }
 
     if (sheet) {
@@ -148,7 +144,6 @@ private fun ChatsTab(vm: MainViewModel, chats: List<ChatItem>) {
                 DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
                     DropdownMenuItem(text = { Text("New group") }, onClick = { more = false; vm.openPage(Page.NewGroup) })
                     DropdownMenuItem(text = { Text("Invite code") }, onClick = { more = false; vm.openPage(Page.Invite) })
-                    DropdownMenuItem(text = { Text("Settings") }, onClick = { more = false; vm.openPage(Page.Settings) })
                 }
             }
         }
@@ -173,7 +168,7 @@ private fun ChatsTab(vm: MainViewModel, chats: List<ChatItem>) {
         } else if (settings.layout == HomeLayout.Grid) {
             LazyVerticalStaggeredGrid(
                 columns = StaggeredGridCells.Fixed(2),
-                contentPadding = PaddingValues(16.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = FloatingBarSpace),
                 verticalItemSpacing = 12.dp,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxSize(),
@@ -181,7 +176,7 @@ private fun ChatsTab(vm: MainViewModel, chats: List<ChatItem>) {
                 items(shown, key = { it.chat.roomId }) { ChatCard(it, settings.showPreviews, settings.showUnreadBadges) { vm.openChat(it.chat.roomId) } }
             }
         } else {
-            LazyColumn(contentPadding = PaddingValues(vertical = 2.dp), modifier = Modifier.fillMaxSize()) {
+            LazyColumn(contentPadding = PaddingValues(top = 2.dp, bottom = FloatingBarSpace), modifier = Modifier.fillMaxSize()) {
                 items(shown, key = { it.chat.roomId }) {
                     ChatRowItem(it, settings.density == Density.Compact, settings.showPreviews, settings.showUnreadBadges) { vm.openChat(it.chat.roomId) }
                 }
@@ -330,7 +325,7 @@ private fun SearchTab(vm: MainViewModel, chats: List<ChatItem>) {
             }
             val results = ui.results
             when {
-                results == null -> LazyColumn(contentPadding = PaddingValues(vertical = 8.dp)) {
+                results == null -> LazyColumn(contentPadding = PaddingValues(top = 8.dp, bottom = FloatingBarSpace)) {
                     if (ui.recent.isNotEmpty()) {
                         item {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -364,7 +359,7 @@ private fun SearchTab(vm: MainViewModel, chats: List<ChatItem>) {
                     }
                 }
                 results.isEmpty() -> Text("No one found.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
-                else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
+                else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(top = 8.dp, bottom = FloatingBarSpace)) {
                     items(results, key = { it.username }) { hit -> HitCard(hit, ui.busy, onRequest = { vm.sendRequest(hit.username) }) }
                 }
             }
@@ -454,7 +449,7 @@ private fun RequestsTab(vm: MainViewModel) {
             TabHeader("Requests")
             LazyColumn(
                 Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = FloatingBarSpace),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (ui.requests.isEmpty()) {
@@ -483,24 +478,26 @@ private fun RequestsTab(vm: MainViewModel) {
 
 // ───────────────────────── me ─────────────────────────
 
-/** Profile only. Everything about how the app behaves lives in Settings (gear, top right). */
+/** Profile on top of its banner, then every app setting. Nothing here is repeated anywhere else. */
 @Composable
 private fun MeTab(vm: MainViewModel) {
     val ui by vm.ui.collectAsStateWithLifecycle()
+    val s by vm.settings.collectAsStateWithLifecycle()
     val me = ui.me ?: return
-    NightScreen {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            TabHeader("Me") { HeaderAction(Icons.Default.Settings, "Settings") { vm.openPage(Page.Settings) } }
-            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Spacer(Modifier.height(8.dp))
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Box(Modifier.fillMaxWidth()) {
+            ProfileBanner(me.banner, Modifier.matchParentSize())
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                TabHeader("Me")
+                Spacer(Modifier.height(36.dp))
                 Box {
-                    Avatar(me.emoji, me.color, 112.dp)
+                    BorderedAvatar(me.border, 112.dp) { Avatar(me.emoji, me.color, 112.dp, circle = true) }
                     Box(
-                        Modifier.align(Alignment.BottomEnd).clip(CircleShape).background(MaterialTheme.colorScheme.primary)
-                            .clickable { vm.openPage(Page.EditProfile) }.padding(9.dp),
-                    ) { Icon(Icons.Default.CameraAlt, "Change avatar", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(18.dp)) }
+                        Modifier.align(Alignment.BottomEnd).padding(6.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary)
+                            .clickable { vm.openPage(Page.EditProfile) }.padding(8.dp),
+                    ) { Icon(Icons.Default.CameraAlt, "Edit profile", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(16.dp)) }
                 }
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(10.dp))
                 Text(me.displayName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text("@${me.username}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (me.role != "user") {
@@ -512,29 +509,50 @@ private fun MeTab(vm: MainViewModel) {
                 }
                 if (me.bio.isNotBlank()) {
                     Spacer(Modifier.height(8.dp))
-                    Text(me.bio, style = MaterialTheme.typography.bodyMedium)
+                    Text(me.bio, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 32.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 }
-                Spacer(Modifier.height(18.dp))
-                Button(
-                    onClick = { vm.openPage(Page.EditProfile) },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.20f), contentColor = MaterialTheme.colorScheme.primary),
-                    shape = RoundedCornerShape(24.dp),
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                ) {
-                    Icon(Icons.Default.Edit, null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Edit Profile")
-                }
-                Spacer(Modifier.height(20.dp))
-                GroupCard {
-                    NavRow(Icons.Default.VpnKey, "Invite a friend", "One-time code, works for people who aren't searchable") { vm.openPage(Page.Invite) }
-                    if (me.role != "user") {
-                        RowDivider()
-                        NavRow(Icons.Default.AdminPanelSettings, "Staff & roles", "Admins and moderators") { vm.openPage(Page.Staff) }
-                    }
-                }
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(28.dp))
             }
+        }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+            // customise card with a live thumbnail of the banner
+            GroupCard {
+                Row(
+                    Modifier.fillMaxWidth().clickable { vm.openPage(Page.EditProfile) }.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(width = 84.dp, height = 56.dp).clip(RoundedCornerShape(12.dp))) {
+                        ProfileBanner(me.banner, Modifier.fillMaxSize())
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Customise your profile", fontWeight = FontWeight.SemiBold)
+                        Text("Name, photo, banner, border, bio", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            GroupCard {
+                NavRow(Icons.Default.Palette, "Appearance", "${s.theme.name} · ${Accents.getOrNull(s.accent)?.name ?: ""}") { vm.openPage(Page.Appearance) }
+                RowDivider()
+                NavRow(Icons.Default.ChatBubble, "Chat", "Bubbles, time, ticks, Enter key") { vm.openPage(Page.ChatSettings) }
+                RowDivider()
+                NavRow(Icons.Default.Notifications, "Notifications", "Manage alerts") { vm.openPage(Page.Notifications) }
+                RowDivider()
+                NavRow(Icons.Default.Lock, "Privacy & Security", "Findability, app lock, blocked") { vm.openPage(Page.Privacy) }
+                RowDivider()
+                NavRow(Icons.Default.Storage, "Storage and Data", "Manage your data") { vm.openPage(Page.Storage) }
+                RowDivider()
+                NavRow(Icons.Default.VpnKey, "Invite a friend", "One-time code for people who aren't searchable") { vm.openPage(Page.Invite) }
+                if (me.role != "user") {
+                    RowDivider()
+                    NavRow(Icons.Default.AdminPanelSettings, "Staff & roles", "Admins and moderators") { vm.openPage(Page.Staff) }
+                }
+                RowDivider()
+                NavRow(Icons.Default.Info, "About", "FinChirp, your account, honest limits") { vm.openPage(Page.About) }
+            }
+            Spacer(Modifier.height(FloatingBarSpace))
         }
     }
 }

@@ -132,14 +132,24 @@ fun ChatInfoScreen(vm: MainViewModel) {
         return
     }
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader(if (chat.isGroup) "Group info" else "Chat info", onBack = { vm.back() })
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
+            Modifier.weight(1f).verticalScroll(rememberScrollState()),
+        ) {
+        val partner = if (chat.isGroup) null else ui.partner
+        Box(Modifier.fillMaxWidth()) {
+            ProfileBanner(partner?.banner ?: "p:night", Modifier.matchParentSize())
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                ScreenHeader(if (chat.isGroup) "Group info" else "Chat info", onBack = { vm.back() })
+                Spacer(Modifier.height(10.dp))
+                if (partner != null) BorderedAvatar(partner.border, 104.dp) { Avatar(partner.emoji, partner.color, 104.dp, circle = true) }
+                else Avatar(chat.emoji, chat.color, 104.dp)
+                Spacer(Modifier.height(24.dp))
+            }
+        }
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Spacer(Modifier.height(8.dp))
-            Avatar(chat.emoji, chat.color, 104.dp)
-            Spacer(Modifier.height(12.dp))
             Text(chat.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             if (!chat.isGroup && !chat.waitingForPartner) {
                 Text("@${chat.partnerUsername}", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -235,6 +245,7 @@ fun ChatInfoScreen(vm: MainViewModel) {
                 }
             }
             Spacer(Modifier.height(24.dp).navigationBarsPadding())
+        }
         }
     }
 

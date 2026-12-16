@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -152,7 +153,7 @@ fun NightScreen(content: @Composable BoxScope.() -> Unit) {
 @Composable
 fun TabHeader(title: String, actions: @Composable () -> Unit = {}) {
     Row(
-        Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 6.dp),
+        Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 8.dp, top = 0.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -166,7 +167,7 @@ fun TabHeader(title: String, actions: @Composable () -> Unit = {}) {
 
 @Composable
 fun HeaderAction(icon: ImageVector, description: String, onClick: () -> Unit) {
-    IconButton(onClick = onClick) { Icon(icon, description, tint = MaterialTheme.colorScheme.onSurface) }
+    IconButton(onClick = onClick, modifier = Modifier.size(40.dp)) { Icon(icon, description, tint = MaterialTheme.colorScheme.onSurface) }
 }
 
 // ───────────── chips ─────────────
@@ -344,39 +345,62 @@ fun EnvelopeArt(modifier: Modifier = Modifier.size(150.dp)) {
 
 data class NavItem(val icon: ImageVector, val label: String, val badge: Int = 0, val dot: Boolean = false)
 
+/** Space the floating bar needs at the bottom of scrolling content (bar height + margins, without the system inset). */
+val FloatingBarSpace = 124.dp
+
 /**
- * Compact bar: two items, a raised centre "+" button, two items.
- * Selected item gets a lavender pill indicator and tint. Sits above the system navigation bar.
+ * Floating glass pill: two items, a raised centre "+" button, two items. Translucent so content scrolls
+ * under it, with a soft light edge. Selected item gets a lavender pill. Sits above the system navigation bar.
  */
 @Composable
 fun FcBottomBar(
     items: List<NavItem>, selected: Int, showLabels: Boolean,
-    onSelect: (Int) -> Unit, onPlus: () -> Unit,
+    onSelect: (Int) -> Unit, onPlus: () -> Unit, modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth().background(scheme.surface)) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(scheme.outline.copy(alpha = 0.7f)))
+    val dark = LocalDark.current
+    val shape = RoundedCornerShape(32.dp)
+    Box(modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 18.dp, vertical = 10.dp)) {
         Row(
-            Modifier.fillMaxWidth().navigationBarsPadding().height(if (showLabels) 64.dp else 54.dp),
+            Modifier.fillMaxWidth().height(if (showLabels) 66.dp else 56.dp)
+                .shadow(18.dp, shape, ambientColor = Color.Black, spotColor = scheme.primary.copy(alpha = 0.4f))
+                .clip(shape)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            (if (dark) Color(0xFF2A2640) else Color.White).copy(alpha = if (dark) 0.78f else 0.85f),
+                            (if (dark) Color(0xFF14121F) else Color(0xFFF1EEF8)).copy(alpha = if (dark) 0.86f else 0.9f),
+                        )
+                    )
+                )
+                .border(
+                    1.dp,
+                    Brush.verticalGradient(listOf(Color.White.copy(alpha = if (dark) 0.28f else 0.9f), Color.White.copy(alpha = if (dark) 0.06f else 0.3f))),
+                    shape,
+                )
+                .padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             items.forEachIndexed { i, it ->
                 if (i == 2) {
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                         Box(
-                            Modifier.size(46.dp).clip(CircleShape).background(scheme.primary).clickable(onClick = onPlus),
+                            Modifier.size(50.dp).clip(CircleShape)
+                                .background(Brush.verticalGradient(listOf(scheme.primary.copy(alpha = 0.95f), scheme.primary.copy(alpha = 0.75f))))
+                                .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                                .clickable(onClick = onPlus),
                             contentAlignment = Alignment.Center,
                         ) { Icon(Icons.Default.Add, "New", tint = scheme.onPrimary) }
                     }
                 }
                 val sel = i == selected
                 Column(
-                    Modifier.weight(1f).clickable { onSelect(i) }.padding(vertical = 4.dp),
+                    Modifier.weight(1f).clip(RoundedCornerShape(24.dp)).clickable { onSelect(i) }.padding(vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Box(
-                        Modifier.clip(RoundedCornerShape(50)).background(if (sel) scheme.primary.copy(alpha = 0.20f) else Color.Transparent)
-                            .padding(horizontal = 18.dp, vertical = 4.dp),
+                        Modifier.clip(RoundedCornerShape(50)).background(if (sel) scheme.primary.copy(alpha = 0.24f) else Color.Transparent)
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
                     ) {
                         androidx.compose.material3.BadgedBox(badge = {
                             if (it.badge > 0) androidx.compose.material3.Badge { Text("${it.badge}") }
@@ -393,9 +417,6 @@ fun FcBottomBar(
         }
     }
 }
-
-@Composable
-fun MenuCard(content: @Composable () -> Unit) = GroupCard { content() }
 
 // ───────────── chat bubble styling (shared by the chat screen and the Appearance preview) ─────────────
 

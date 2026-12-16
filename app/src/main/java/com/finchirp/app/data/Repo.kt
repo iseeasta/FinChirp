@@ -13,6 +13,8 @@ import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Columns
 import io.github.jan.supabase.postgrest.query.Order
 import io.github.jan.supabase.realtime.Realtime
+import io.github.jan.supabase.storage.Storage
+import io.github.jan.supabase.storage.storage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -66,6 +68,19 @@ data class ProfileRow(
     val bio: String = "",
     val discoverable: Boolean = true,
     val role: String = "user",
+    val banner: String = "p:night",
+    @SerialName("avatar_border") val border: String = "glow",
+)
+
+@Serializable
+data class PublicProfile(
+    val username: String,
+    @SerialName("display_name") val displayName: String,
+    @SerialName("avatar_emoji") val emoji: String,
+    @SerialName("avatar_color") val color: Int,
+    val bio: String = "",
+    val banner: String = "p:night",
+    @SerialName("avatar_border") val border: String = "glow",
 )
 
 @Serializable
@@ -174,6 +189,7 @@ class Repo(ctx: Context) {
         install(Auth)
         install(Postgrest)
         install(Realtime)
+        install(Storage)
     }
     val prefs = Prefs(ctx)
     val settings = SettingsStore(ctx)
@@ -204,10 +220,10 @@ class Repo(ctx: Context) {
     suspend fun fetchMyProfile(): MyProfile? {
         val me = myId() ?: return null
         val row = supabase.postgrest.from("profiles")
-            .select(Columns.list("username", "display_name", "avatar_emoji", "avatar_color", "bio", "discoverable", "role")) {
+            .select(Columns.list("username", "display_name", "avatar_emoji", "avatar_color", "bio", "discoverable", "role", "banner", "avatar_border")) {
                 filter { eq("user_id", me) }
             }.decodeList<ProfileRow>().firstOrNull() ?: return null
-        return MyProfile(row.username, row.displayName, row.emoji, row.color, row.bio, row.discoverable, row.role)
+        return MyProfile(row.username, row.displayName, row.emoji, row.color, row.bio, row.discoverable, row.role, row.banner, row.border)
     }
 
     suspend fun saveProfile(p: MyProfile): OpResult {
@@ -219,9 +235,30 @@ class Repo(ctx: Context) {
             put("p_bio", p.bio)
             put("p_discoverable", p.discoverable)
         }).decodeAs<OpResult>()
-        if (res.ok) prefs.profile = p.copy(role = prefs.profile?.role ?: p.role)
-        return res
+        if (!res.ok) return res
+        // Banner and border go through their own function so the server can check them (presets, or my own photo only).
+        val style = supabase.postgrest.rpc("set_profile_style", buildJsonObject {
+            put("p_banner", p.banner)
+            put("p_border", p.border)
+        }).decodeAs<OpResult>()
+        if (style.ok) prefs.profile = p.copy(role = prefs.profile?.role ?: p.role)
+        return style
     }
+
+    /** Uploads a prepared JPEG (avatar.jpg or banner.jpg) into my own folder. Returns the version used to bust caches. */
+    suspend fun uploadProfilePhoto(kind: String, jpeg: ByteArray): Long {
+        val uid = myId() ?: error("not signed in")
+        supabase.storage.from("profile").upload("$uid/$kind.jpg", jpeg) {
+            upsert = true
+            contentType = io.ktor.http.ContentType.Image.JPEG
+        }
+        return System.currentTimeMillis()
+    }
+
+    /** Another person's look (banner, border), as the server allows me to see it. */
+    suspend fun fetchPublicProfile(username: String): PublicProfile? =
+        supabase.postgrest.rpc("get_public_profile", buildJsonObject { put("p_username", username) })
+            .decodeList<PublicProfile>().firstOrNull()
 
     // ───── staff (server checks the caller's role on every call) ─────
 

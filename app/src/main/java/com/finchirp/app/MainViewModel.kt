@@ -45,9 +45,9 @@ import kotlinx.coroutines.withContext
 enum class Stage { Loading, SessionLost, NeedProfile, Main }
 enum class Tab { Chats, Search, Requests, Me }
 enum class Page {
-    None, Chat, Settings, EditProfile, Blocked, Invite,
+    None, Chat, EditProfile, Blocked, Invite,
     Appearance, Notifications, Privacy, About, NewGroup, EditGroup, ChatInfo, NewPoll,
-    ChatSettings, Storage, Staff, Account, AvatarColour, ChatWallpaper,
+    ChatSettings, Storage, Staff, ChatWallpaper,
 }
 enum class ChatFilter { All, Unread, Groups, Direct }
 
@@ -77,6 +77,7 @@ data class UiState(
     val announce: Boolean = false,
     val staff: List<com.finchirp.app.data.StaffRow> = emptyList(),
     val quote: String? = null,
+    val partner: com.finchirp.app.data.PublicProfile? = null,
     val chatSearch: String? = null, // non-null while the in-chat search bar is open
     val hub: Boolean = false, // true while browsing sub-pages opened from the Settings hub
 )
@@ -200,21 +201,35 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (err != null) return@launchBusy fail(err)
         repo.ensureSignedIn()
         val res = repo.saveProfile(p)
+        if (res.ok && p.emoji.startsWith("@")) prefs.assignedAvatar = p.emoji
         if (!res.ok) return@launchBusy fail(profileError(res))
         enterMain()
     }
 
     /** Username can't change after creation (the server ignores it), so edits only touch the rest. */
-    fun updateProfile(p: MyProfile) = launchBusy {
+    fun updateProfile(p: MyProfile, avatarJpeg: ByteArray? = null, bannerJpeg: ByteArray? = null) = launchBusy {
         val old = _ui.value.me ?: return@launchBusy
-        val fixed = p.copy(username = old.username, role = old.role)
+        var fixed = p.copy(username = old.username, role = old.role)
         val err = validate(fixed, checkUsername = false)
         if (err != null) return@launchBusy fail(err)
+        val uid = repo.myId() ?: return@launchBusy fail("Not signed in.")
+        try {
+            if (avatarJpeg != null) fixed = fixed.copy(emoji = "@c:$uid:${repo.uploadProfilePhoto("avatar", avatarJpeg)}")
+            if (bannerJpeg != null) fixed = fixed.copy(banner = "c:$uid:${repo.uploadProfilePhoto("banner", bannerJpeg)}")
+        } catch (e: Exception) {
+            return@launchBusy fail("Couldn't upload the photo. Check your connection and try again.")
+        }
         val res = repo.saveProfile(fixed)
         if (!res.ok) return@launchBusy fail(profileError(res))
         _ui.update { it.copy(me = fixed, page = Page.None, info = "Profile saved") }
         refreshChatsQuiet()
     }
+
+    /** The avatar given at sign-up, so "use assigned avatar" can undo a custom photo. */
+    fun assignedAvatar(): String = prefs.assignedAvatar
+        ?: com.finchirp.app.ui.Presets.let { it[(me()?.username ?: "x").hashCode().and(0x7fffffff) % it.size] }.let { "@" + it.key }
+
+    private fun me() = _ui.value.me
 
     fun setDiscoverable(v: Boolean) = launchBusy {
         val me = _ui.value.me ?: return@launchBusy
@@ -259,10 +274,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openPage(p: Page) {
-        _ui.update { it.copy(page = p, error = null, hub = if (p == Page.Settings) true else it.hub) }
+        _ui.update { it.copy(page = p, error = null) }
         when (p) {
             Page.Blocked -> viewModelScope.launch { runCatching { refreshBlocks() } }
-            Page.ChatInfo -> viewModelScope.launch { runCatching { loadMembers() } }
+            Page.ChatInfo -> {
+                viewModelScope.launch { runCatching { loadMembers() } }
+                loadPartnerStyle()
+            }
             Page.Staff -> viewModelScope.launch { runCatching { repo.listStaff() }.onSuccess { l -> _ui.update { it.copy(staff = l) } } }
             else -> {}
         }
@@ -276,13 +294,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 Page.ChatInfo, Page.NewPoll -> it.copy(page = Page.Chat)
                 Page.ChatWallpaper -> it.copy(page = Page.ChatInfo)
                 Page.EditGroup -> it.copy(page = Page.ChatInfo)
-                Page.Appearance, Page.Notifications, Page.Privacy, Page.About, Page.ChatSettings, Page.Storage, Page.Account, Page.Staff ->
-                    if (it.hub) it.copy(page = Page.Settings) else it.copy(page = Page.None)
-                Page.Settings -> it.copy(page = Page.None, hub = false)
-                Page.EditProfile, Page.AvatarColour -> if (it.hub) it.copy(page = Page.Settings) else it.copy(page = Page.None)
+                Page.Appearance, Page.Notifications, Page.Privacy, Page.About, Page.ChatSettings, Page.Storage, Page.Staff, Page.EditProfile ->
+                    it.copy(page = Page.None)
                 Page.None -> it
                 else -> it.copy(page = Page.None, inviteCode = null)
             }.copy(error = null)
+        }
+    }
+
+    private fun loadPartnerStyle() {
+        val room = _ui.value.roomId ?: return
+        _ui.update { it.copy(partner = null) }
+        viewModelScope.launch {
+            val chat = chats.value.firstOrNull { it.chat.roomId == room }?.chat ?: return@launch
+            val u = chat.partnerUsername
+            if (chat.isGroup || u == null) return@launch
+            val p = runCatching { repo.fetchPublicProfile(u) }.getOrNull()
+            _ui.update { it.copy(partner = p) }
         }
     }
 

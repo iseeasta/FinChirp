@@ -75,120 +75,6 @@ private fun HourStepper(label: String, hour: Int, onChange: (Int) -> Unit) {
     }
 }
 
-// ───────────────────────── hub ─────────────────────────
-
-private class Entry(val title: String, val subtitle: String, val keywords: String, val page: Page, val icon: androidx.compose.ui.graphics.vector.ImageVector)
-
-private val Entries = listOf(
-    Entry("Account", "Username, name, session", "account profile username name role session recovery", Page.Account, Icons.Default.Person),
-    Entry("Appearance", "Theme, accent, layout, text size, scenery", "appearance theme dark light black accent colour color layout density avatar shape text size font scenery night labels navigation", Page.Appearance, Icons.Default.Palette),
-    Entry("Chat", "Bubbles, timestamps, ticks, Enter key", "chat bubble shape colour timestamps ticks enter send preview unread badge", Page.ChatSettings, Icons.Default.ChatBubble),
-    Entry("Notifications", "Messages, groups, previews, quiet hours", "notifications messages groups requests preview quiet hours sound vibration", Page.Notifications, Icons.Default.Notifications),
-    Entry("Privacy & Security", "Findability, blocked, app lock, screenshots", "privacy security find findable discoverable blocked block app lock fingerprint biometric screenshot secure", Page.Privacy, Icons.Default.Lock),
-    Entry("Storage and Data", "Cache, recent searches, what is stored where", "storage data cache messages download recent searches clear rebuild", Page.Storage, Icons.Default.Storage),
-    Entry("About", "Version, your data, honest limits", "about version data privacy limits", Page.About, Icons.Default.Info),
-)
-
-@Composable
-fun SettingsHub(vm: MainViewModel) {
-    val ui by vm.ui.collectAsStateWithLifecycle()
-    var searching by rememberSaveable { mutableStateOf(false) }
-    var q by rememberSaveable { mutableStateOf("") }
-    NightScreen {
-        Column(Modifier.fillMaxSize()) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp).statusBarsPadding(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                androidx.compose.material3.IconButton(onClick = { vm.back() }) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-                }
-                Text(
-                    "Settings", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
-                    color = if (LocalDark.current) NightAccent2 else MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.weight(1f),
-                )
-                androidx.compose.material3.IconButton(onClick = { searching = !searching; if (!searching) q = "" }) {
-                    Icon(if (searching) Icons.Default.Close else Icons.Default.Search, "Search settings")
-                }
-            }
-            if (searching) {
-                TextField(
-                    value = q, onValueChange = { q = it.take(30) }, singleLine = true,
-                    placeholder = { Text("Search settings") },
-                    leadingIcon = { Icon(Icons.Default.Search, null) },
-                    shape = RoundedCornerShape(28.dp),
-                    colors = TextFieldDefaults.colors(
-                        focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                    ),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                )
-            }
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
-                val words = q.trim().lowercase().split(" ").filter { it.isNotEmpty() }
-                val shown = Entries.filter { e -> words.all { w -> (e.title + " " + e.subtitle + " " + e.keywords).lowercase().contains(w) } }
-                if (shown.isEmpty()) Footnote("Nothing matches \"$q\".")
-                GroupCard {
-                    shown.forEachIndexed { i, e ->
-                        if (i > 0) RowDivider()
-                        NavRow(e.icon, e.title, e.subtitle) { vm.openPage(e.page) }
-                    }
-                }
-                Spacer(Modifier.height(24.dp).navigationBarsPadding())
-            }
-        }
-    }
-}
-
-// ───────────────────────── account ─────────────────────────
-
-@Composable
-fun AccountScreen(vm: MainViewModel) {
-    val ui by vm.ui.collectAsStateWithLifecycle()
-    val me = ui.me
-    SettingsPage("Account", onBack = { vm.back() }) {
-        if (me != null) {
-            GroupCard {
-                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(me.emoji, me.color, 56.dp)
-                    Spacer(Modifier.width(14.dp))
-                    Column {
-                        Text(me.displayName, fontWeight = FontWeight.SemiBold)
-                        Text("@${me.username}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-                RowDivider()
-                NavRow(Icons.Default.Edit, "Edit profile", "Name, avatar, colour, bio") { vm.openPage(Page.EditProfile) }
-            }
-            SubHeading("Details")
-            GroupCard {
-                InfoRow("Username", "@${me.username}", "Fixed. It can't be changed after signing up.")
-                RowDivider()
-                InfoRow("Role", me.role.replaceFirstChar { it.uppercase() }, "Set on the server only. The app can't grant it.")
-                RowDivider()
-                InfoRow("Sign-in", "Anonymous (this phone)", "Clearing app data or uninstalling loses the account until Google sign-in and recovery are added.")
-            }
-            if (me.role != "user") {
-                SubHeading("Staff")
-                GroupCard { NavRow(Icons.Default.AdminPanelSettings, "Staff & roles", "Admins and moderators") { vm.openPage(Page.Staff) } }
-            }
-        }
-    }
-}
-
-@Composable
-private fun InfoRow(title: String, value: String, note: String?) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title, Modifier.weight(1f), fontWeight = FontWeight.Medium)
-            Text(value, color = MaterialTheme.colorScheme.primary)
-        }
-        if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
 // ───────────────────────── appearance ─────────────────────────
 
 @Composable
@@ -474,14 +360,17 @@ fun AboutScreen(vm: MainViewModel) {
         GroupCard {
             InfoRow("FinChirp", "v$version", "Simple chats, kept private.")
             RowDivider()
-            InfoRow("Signed in as", "@${ui.me?.username ?: ""}", null)
+            InfoRow("Signed in as", "@${ui.me?.username ?: ""}", "Username is fixed. It can't be changed after signing up.")
+            RowDivider()
+            InfoRow("Role", (ui.me?.role ?: "user").replaceFirstChar { it.uppercase() }, "Set on the server only. The app can't grant it.")
+            RowDivider()
+            InfoRow("Sign-in", "Anonymous (this phone)", "Clearing app data or uninstalling loses the account until Google sign-in and recovery are added.")
         }
         SubHeading("Your data")
         Footnote(
             "On the server: your username, display name, avatar, bio, and chat messages (deleted for everyone when a chat ends). " +
                 "On this phone only: appearance, notification and privacy settings, wallpapers, muted chats, read state and your login."
         )
-        Footnote("The account is anonymous for now: if you clear app data or uninstall, it can't be recovered. Google sign-in and recovery are next.")
     }
 }
 

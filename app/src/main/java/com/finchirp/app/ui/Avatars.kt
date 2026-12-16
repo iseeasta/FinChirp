@@ -76,12 +76,21 @@ fun AvatarArt(preset: Preset, size: Dp) {
 
 /** Preset picture when the stored value is "@key", otherwise an emoji on a colour disc. */
 @Composable
-fun Avatar(emoji: String?, color: Int, size: Dp = 48.dp) {
+fun Avatar(emoji: String?, color: Int, size: Dp = 48.dp, circle: Boolean = false) {
     val preset = presetFor(emoji)
-    if (preset != null) {
-        AvatarArt(preset, size)
+    val custom = parseCustomPhoto(emoji)
+    if (custom != null) {
+        coil.compose.AsyncImage(
+            model = customPhotoUrl(custom.first, "avatar", custom.second),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.size(size).clip(if (circle) CircleShape else avatarClip(size)).background(avatarColor(color).copy(alpha = 0.3f)),
+        )
+    } else if (preset != null) {
+        if (circle) Image(painterResource(preset.resId), null, contentScale = ContentScale.Crop, modifier = Modifier.size(size).clip(CircleShape))
+        else AvatarArt(preset, size)
     } else {
-        Box(Modifier.size(size).clip(avatarClip(size)).background(avatarColor(color)), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(size).clip(if (circle) CircleShape else avatarClip(size)).background(avatarColor(color)), contentAlignment = Alignment.Center) {
             Text(emoji ?: "?", fontSize = (size.value * 0.5f).sp)
         }
     }
