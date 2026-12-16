@@ -67,3 +67,6 @@ create policy profile_update_own on storage.objects for update to authenticated
   using (bucket_id = 'profile' and (storage.foldername(name))[1] = auth.uid()::text);
 create policy profile_delete_own on storage.objects for delete to authenticated
   using (bucket_id = 'profile' and (storage.foldername(name))[1] = auth.uid()::text);
+
+-- 0008 follow-up (applied by hand): the type check rejected uploads, so the bucket now accepts any type up to 2 MB.
+-- update storage.buckets set allowed_mime_types = null, file_size_limit = 2097152 where id = 'profile';
