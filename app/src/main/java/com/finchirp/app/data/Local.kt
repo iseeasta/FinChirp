@@ -216,6 +216,13 @@ data class MyProfile(
     val banner: String = "p:night",
     /** none | glow | spin | pulse | sakura | neon | rainbow */
     val border: String = "glow",
+    val location: String = "",
+    /** ISO date (yyyy-MM-dd) or null. Only the age is ever shown to others. */
+    val birth: String? = null,
+    val interests: String = "",
+    val showOnline: Boolean = true,
+    val showLastSeen: Boolean = true,
+    val showStoryViews: Boolean = true,
 )
 
 /** Identity-level state. Wiped when you start over. Contains no secrets (the login session is kept by supabase-kt). */

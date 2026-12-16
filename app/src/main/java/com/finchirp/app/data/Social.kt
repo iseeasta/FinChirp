@@ -1,0 +1,185 @@
+package com.finchirp.app.data
+
+import com.finchirp.app.BuildConfig
+import io.github.jan.supabase.postgrest.postgrest
+import io.github.jan.supabase.storage.storage
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import java.time.Instant
+import java.util.UUID
+
+@Serializable
+data class ProfileCard(
+    val username: String,
+    @SerialName("display_name") val displayName: String,
+    @SerialName("avatar_emoji") val emoji: String,
+    @SerialName("avatar_color") val color: Int = 0,
+    val bio: String = "",
+    val banner: String = "p:night",
+    @SerialName("avatar_border") val border: String = "glow",
+    val location: String = "",
+    val age: Int? = null,
+    val interests: String = "",
+    val joined: String = "",
+    val posts: Long = 0,
+    val followers: Long = 0,
+    val following: Long = 0,
+    @SerialName("i_follow") val iFollow: Boolean = false,
+    @SerialName("is_me") val isMe: Boolean = false,
+)
+
+@Serializable
+data class MiniPerson(
+    val username: String,
+    @SerialName("display_name") val displayName: String,
+    @SerialName("avatar_emoji") val emoji: String,
+    @SerialName("avatar_color") val color: Int = 0,
+    @SerialName("i_follow") val iFollow: Boolean = false,
+)
+
+@Serializable
+data class PostRow(
+    val id: String,
+    val username: String,
+    @SerialName("display_name") val displayName: String,
+    @SerialName("avatar_emoji") val emoji: String,
+    @SerialName("avatar_color") val color: Int = 0,
+    @SerialName("avatar_border") val border: String = "none",
+    val body: String = "",
+    val image: String? = null,
+    @SerialName("created_at") val createdAt: String,
+    val mine: Boolean = false,
+)
+
+@Serializable
+data class StoryRow(
+    val id: String,
+    val username: String,
+    @SerialName("display_name") val displayName: String,
+    @SerialName("avatar_emoji") val emoji: String,
+    @SerialName("avatar_color") val color: Int = 0,
+    @SerialName("avatar_border") val border: String = "none",
+    val body: String = "",
+    val image: String? = null,
+    val bg: Int = 0,
+    @SerialName("created_at") val createdAt: String,
+    val seen: Boolean = false,
+    val mine: Boolean = false,
+)
+
+@Serializable
+data class ViewerRow(
+    val username: String,
+    @SerialName("display_name") val displayName: String,
+    @SerialName("avatar_emoji") val emoji: String,
+    @SerialName("avatar_color") val color: Int = 0,
+    @SerialName("viewed_at") val viewedAt: String = "",
+)
+
+@Serializable
+data class PresenceRow(
+    val username: String,
+    val online: Boolean? = null,
+    @SerialName("last_seen") val lastSeen: String? = null,
+)
+
+fun postImageUrl(path: String): String =
+    "${BuildConfig.SUPABASE_URL.trimEnd('/')}/storage/v1/object/public/posts/$path"
+
+fun isoMillis(iso: String): Long = runCatching { Instant.parse(iso).toEpochMilli() }
+    .getOrElse { runCatching { java.time.OffsetDateTime.parse(iso).toInstant().toEpochMilli() }.getOrDefault(0L) }
+
+/** Server calls for follows, posts, stories and presence. */
+class SocialApi(private val repo: Repo) {
+    private val pg get() = repo.supabase.postgrest
+
+    suspend fun card(username: String): ProfileCard? =
+        pg.rpc("get_profile_card", buildJsonObject { put("p_username", username) }).decodeList<ProfileCard>().firstOrNull()
+
+    suspend fun mutuals(username: String): List<MiniPerson> =
+        pg.rpc("get_mutuals", buildJsonObject { put("p_username", username) }).decodeList()
+
+    suspend fun follow(username: String) { pg.rpc("follow_user", buildJsonObject { put("p_username", username) }) }
+    suspend fun unfollow(username: String) { pg.rpc("unfollow_user", buildJsonObject { put("p_username", username) }) }
+
+    suspend fun follows(username: String, kind: String): List<MiniPerson> =
+        pg.rpc("list_follows", buildJsonObject { put("p_username", username); put("p_kind", kind) }).decodeList()
+
+    suspend fun posts(author: String?, beforeIso: String? = null, limit: Int = 20): List<PostRow> =
+        pg.rpc("list_posts", buildJsonObject {
+            if (author == null) put("p_author", JsonNull) else put("p_author", author)
+            if (beforeIso == null) put("p_before", JsonNull) else put("p_before", beforeIso)
+            put("p_limit", limit)
+        }).decodeList()
+
+    /** Uploads a prepared JPEG to my own folder in the posts bucket and returns its path. */
+    suspend fun uploadImage(jpeg: ByteArray): String {
+        val uid = repo.myId() ?: error("not signed in")
+        val path = "$uid/${UUID.randomUUID()}.jpg"
+        repo.supabase.storage.from("posts").upload(path, jpeg) { contentType = io.ktor.http.ContentType.Image.JPEG }
+        return path
+    }
+
+    suspend fun createPost(body: String, image: String?) {
+        pg.rpc("create_post", buildJsonObject {
+            put("p_body", body)
+            if (image == null) put("p_image", JsonNull) else put("p_image", image)
+        })
+    }
+
+    suspend fun deletePost(id: String) {
+        val img = runCatching { pg.rpc("delete_post", buildJsonObject { put("p_id", id) }).decodeAs<String?>() }.getOrNull()
+        if (img != null) runCatching { repo.supabase.storage.from("posts").delete(img) }
+    }
+
+    suspend fun createStory(body: String, image: String?, bg: Int) {
+        pg.rpc("create_story", buildJsonObject {
+            put("p_body", body)
+            if (image == null) put("p_image", JsonNull) else put("p_image", image)
+            put("p_bg", bg)
+        })
+    }
+
+    suspend fun deleteStory(id: String) {
+        val img = runCatching { pg.rpc("delete_story", buildJsonObject { put("p_id", id) }).decodeAs<String?>() }.getOrNull()
+        if (img != null) runCatching { repo.supabase.storage.from("posts").delete(img) }
+    }
+
+    suspend fun stories(): List<StoryRow> = pg.rpc("list_stories").decodeList()
+    suspend fun viewStory(id: String) { pg.rpc("view_story", buildJsonObject { put("p_id", id) }) }
+    suspend fun viewers(id: String): List<ViewerRow> = pg.rpc("list_story_viewers", buildJsonObject { put("p_id", id) }).decodeList()
+
+    suspend fun touch() { pg.rpc("touch_presence") }
+    suspend fun presence(usernames: List<String>): List<PresenceRow> =
+        if (usernames.isEmpty()) emptyList()
+        else pg.rpc("get_presence", buildJsonObject {
+            put("p_usernames", kotlinx.serialization.json.JsonArray(usernames.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+        }).decodeList()
+
+    suspend fun setDetails(location: String, birthIso: String?, interests: String) {
+        pg.rpc("set_profile_details", buildJsonObject {
+            put("p_location", location)
+            if (birthIso == null) put("p_birth", JsonNull) else put("p_birth", birthIso)
+            put("p_interests", interests)
+        })
+    }
+
+    suspend fun setPresenceSettings(online: Boolean, lastSeen: Boolean, storyViews: Boolean) {
+        pg.rpc("set_presence_settings", buildJsonObject {
+            put("p_online", online); put("p_last_seen", lastSeen); put("p_story_views", storyViews)
+        })
+    }
+
+    /** Removes every file I've put in the posts bucket (called before account deletion). */
+    suspend fun deleteAllMyFiles() {
+        val uid = repo.myId() ?: return
+        runCatching {
+            val bucket = repo.supabase.storage.from("posts")
+            val files = bucket.list(uid).map { "$uid/${it.name}" }
+            if (files.isNotEmpty()) bucket.delete(files)
+        }
+    }
+}

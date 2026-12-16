@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -359,45 +360,66 @@ val FloatingBarSpace = 124.dp
  * Floating glass pill: two items, a raised centre "+" button, two items. Translucent so content scrolls
  * under it, with a soft light edge. Selected item gets a lavender pill. Sits above the system navigation bar.
  */
+val NavStyleNames = listOf("Glass", "Solid pill", "Underline", "Dot", "Outline", "Notch", "Bubble", "Neon")
+
+/** The floating bottom bar. [style] picks one of eight looks (see NavStyleNames); all keep the same four tabs and centre "+". */
 @Composable
 fun FcBottomBar(
     items: List<NavItem>, selected: Int, showLabels: Boolean,
     onSelect: (Int) -> Unit, onPlus: () -> Unit, modifier: Modifier = Modifier,
+    style: Int = 0, inset: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
     val dark = LocalDark.current
-    val shape = RoundedCornerShape(32.dp)
-    Box(modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 18.dp, vertical = 10.dp)) {
+    val corner = if (style == 4 || style == 3) 28.dp else 32.dp
+    val shape = RoundedCornerShape(corner)
+    val barH = if (showLabels) 66.dp else 56.dp
+    val containerBrush: Brush = when (style) {
+        1 -> Brush.verticalGradient(listOf(scheme.surfaceVariant, scheme.surfaceVariant))
+        4 -> Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
+        7 -> Brush.verticalGradient(listOf(scheme.primary.copy(alpha = 0.18f), scheme.surface.copy(alpha = 0.92f)))
+        else -> Brush.verticalGradient(
+            listOf(
+                (if (dark) Color(0xFF2A2640) else Color.White).copy(alpha = if (dark) 0.78f else 0.85f),
+                (if (dark) Color(0xFF14121F) else Color(0xFFF1EEF8)).copy(alpha = if (dark) 0.86f else 0.9f),
+            )
+        )
+    }
+    val borderBrush: Brush = when (style) {
+        4 -> Brush.verticalGradient(listOf(scheme.primary.copy(alpha = 0.7f), scheme.primary.copy(alpha = 0.7f)))
+        7 -> Brush.linearGradient(listOf(scheme.primary, LocalPalette.current.accent2, scheme.primary))
+        1 -> Brush.verticalGradient(listOf(scheme.outline.copy(alpha = 0.5f), scheme.outline.copy(alpha = 0.2f)))
+        else -> Brush.verticalGradient(listOf(Color.White.copy(alpha = if (dark) 0.28f else 0.9f), Color.White.copy(alpha = if (dark) 0.06f else 0.3f)))
+    }
+    val glow = if (style == 7) scheme.primary else scheme.primary.copy(alpha = 0.4f)
+    val outer = if (inset) modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 18.dp, vertical = 10.dp)
+    else modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)
+    Box(outer) {
         Row(
-            Modifier.fillMaxWidth().height(if (showLabels) 66.dp else 56.dp)
-                .shadow(18.dp, shape, ambientColor = Color.Black, spotColor = scheme.primary.copy(alpha = 0.4f))
+            Modifier.fillMaxWidth().height(barH)
+                .shadow(if (style == 4) 0.dp else 18.dp, shape, ambientColor = Color.Black, spotColor = glow)
                 .clip(shape)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            (if (dark) Color(0xFF2A2640) else Color.White).copy(alpha = if (dark) 0.78f else 0.85f),
-                            (if (dark) Color(0xFF14121F) else Color(0xFFF1EEF8)).copy(alpha = if (dark) 0.86f else 0.9f),
-                        )
-                    )
-                )
-                .border(
-                    1.dp,
-                    Brush.verticalGradient(listOf(Color.White.copy(alpha = if (dark) 0.28f else 0.9f), Color.White.copy(alpha = if (dark) 0.06f else 0.3f))),
-                    shape,
-                )
+                .background(containerBrush)
+                .border(if (style == 7) 1.5.dp else 1.dp, borderBrush, shape)
                 .padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             items.forEachIndexed { i, it ->
                 if (i == 2) {
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                        Box(
-                            Modifier.size(50.dp).clip(CircleShape)
+                        val plusMod = when (style) {
+                            1 -> Modifier.size(46.dp).clip(CircleShape).background(scheme.primary.copy(alpha = 0.2f))
+                            2, 3 -> Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(scheme.primary.copy(alpha = 0.22f))
+                            4 -> Modifier.size(46.dp).clip(CircleShape).border(1.5.dp, scheme.primary, CircleShape)
+                            5 -> Modifier.offset(y = (-10).dp).size(54.dp).shadow(10.dp, CircleShape, spotColor = scheme.primary).clip(CircleShape)
+                                .background(Brush.verticalGradient(listOf(scheme.primary, scheme.primary.copy(alpha = 0.75f))))
+                            7 -> Modifier.size(44.dp).clip(CircleShape).border(1.5.dp, scheme.primary.copy(alpha = 0.8f), CircleShape).background(scheme.primary.copy(alpha = 0.12f))
+                            else -> Modifier.size(50.dp).clip(CircleShape)
                                 .background(Brush.verticalGradient(listOf(scheme.primary.copy(alpha = 0.95f), scheme.primary.copy(alpha = 0.75f))))
                                 .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
-                                .clickable(onClick = onPlus),
-                            contentAlignment = Alignment.Center,
-                        ) { Icon(Icons.Default.Add, "New", tint = scheme.onPrimary) }
+                        }
+                        val tint = if (style in listOf(0, 5, 6)) scheme.onPrimary else scheme.primary
+                        Box(plusMod.clickable(onClick = onPlus), contentAlignment = Alignment.Center) { Icon(Icons.Default.Add, "New", tint = tint) }
                     }
                 }
                 val sel = i == selected
@@ -405,20 +427,30 @@ fun FcBottomBar(
                     Modifier.weight(1f).clip(RoundedCornerShape(24.dp)).clickable { onSelect(i) }.padding(vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
+                    val pillBg = when {
+                        !sel -> Color.Transparent
+                        style == 1 -> scheme.primary.copy(alpha = 0.3f)
+                        style in listOf(2, 3, 4, 7) -> Color.Transparent
+                        else -> scheme.primary.copy(alpha = 0.24f)
+                    }
+                    val iconShape = if (style == 6) CircleShape else RoundedCornerShape(50)
                     Box(
-                        Modifier.clip(RoundedCornerShape(50)).background(if (sel) scheme.primary.copy(alpha = 0.24f) else Color.Transparent)
-                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                        Modifier.clip(iconShape).background(pillBg)
+                            .padding(horizontal = if (style == 6) 10.dp else 16.dp, vertical = if (style == 6) 8.dp else 4.dp),
                     ) {
                         androidx.compose.material3.BadgedBox(badge = {
                             if (it.badge > 0) androidx.compose.material3.Badge { Text("${it.badge}") }
                             else if (it.dot) androidx.compose.material3.Badge()
                         }) { Icon(it.icon, it.label, tint = if (sel) scheme.primary else scheme.onSurfaceVariant) }
                     }
-                    if (showLabels) Text(
+                    if (showLabels && style != 6) Text(
                         it.label, style = MaterialTheme.typography.labelSmall,
                         color = if (sel) scheme.primary else scheme.onSurfaceVariant,
                         fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
                     )
+                    // selection marker for the line / dot / neon looks
+                    if (sel && style in listOf(2, 7)) Box(Modifier.padding(top = 2.dp).size(width = 26.dp, height = 3.dp).clip(CircleShape).background(scheme.primary))
+                    if (sel && style == 3) Box(Modifier.padding(top = 2.dp).size(5.dp).clip(CircleShape).background(scheme.primary))
                 }
             }
         }

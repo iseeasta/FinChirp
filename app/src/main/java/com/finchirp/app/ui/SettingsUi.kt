@@ -184,6 +184,33 @@ fun AppearanceScreen(vm: MainViewModel) {
             SwitchRow("Navigation labels", "Show names under the bottom icons.", s.navLabels) { v -> vm.updateSettings { it.copy(navLabels = v) } }
         }
 
+        SubHeading("Bottom bar style")
+        Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+            NavStyleNames.forEachIndexed { i, name ->
+                val sel = s.navStyle == i
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
+                        .background(if (sel) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent)
+                        .border(if (sel) 2.dp else 1.dp, if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(22.dp))
+                        .clickable { vm.updateSettings { it.copy(navStyle = i) } }.padding(10.dp),
+                ) {
+                    Text(name, fontWeight = FontWeight.Medium, color = if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(start = 6.dp, bottom = 6.dp))
+                    FcBottomBar(
+                        items = listOf(
+                            NavItem(Icons.Default.ChatBubble, "Chats"), NavItem(Icons.Default.Search, "Search"),
+                            NavItem(Icons.Default.Mail, "Requests"), NavItem(Icons.Default.Person, "Me"),
+                        ),
+                        selected = 0, showLabels = s.navLabels, onSelect = {}, onPlus = {}, style = i, inset = false,
+                    )
+                }
+            }
+        }
+
+        SubHeading("Stories")
+        GroupCard {
+            SwitchRow("Show stories in chat list", "Off = only your chats, no strip above them.", s.showStories) { v -> vm.updateSettings { it.copy(showStories = v) } }
+        }
+
         SubHeading("Text")
         GroupCard {
             OptionRow(
@@ -390,6 +417,15 @@ fun PrivacyScreen(vm: MainViewModel) {
             ) { v -> vm.setDiscoverable(v) }
             RowDivider()
             NavRow(Icons.Default.Block, "Blocked people", "See and unblock") { vm.openPage(Page.Blocked) }
+        }
+        SubHeading("Activity")
+        GroupCard {
+            val me = ui.me
+            SwitchRow("Show when I'm online", "Green dot next to your name", me?.showOnline ?: true, Icons.Default.Circle) { v -> vm.setPresenceSettings(online = v) }
+            RowDivider()
+            SwitchRow("Show last seen", "When you were last active", me?.showLastSeen ?: true, Icons.Default.Schedule) { v -> vm.setPresenceSettings(lastSeen = v) }
+            RowDivider()
+            SwitchRow("Show story views", "Off = you can't see who viewed yours, and they can't see you viewed theirs", me?.showStoryViews ?: true, Icons.Default.Visibility) { v -> vm.setPresenceSettings(storyViews = v) }
         }
         SubHeading("This phone")
         GroupCard {

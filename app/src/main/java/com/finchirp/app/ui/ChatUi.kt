@@ -112,6 +112,7 @@ fun ChatScreen(vm: MainViewModel) {
     }
 
     val wallpapers by vm.wallpapers.collectAsStateWithLifecycle()
+    val presenceState = vm.ui.collectAsStateWithLifecycle().value.presence
     Box(Modifier.fillMaxSize()) {
     ChatWallpaperLayer(wallpapers[chat.roomId] ?: 0, Modifier.fillMaxSize())
     Column(Modifier.fillMaxSize().imePadding()) {
@@ -125,18 +126,25 @@ fun ChatScreen(vm: MainViewModel) {
                 Spacer(Modifier.width(10.dp))
                 Column {
                     Text(chat.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val pres = if (chat.isGroup) null else presenceState[chat.partnerUsername]
                     val sub = when {
                         chat.isGroup -> "${chat.memberCount} members"
                         chat.waitingForPartner -> null
+                        pres?.online == true -> "Online"
+                        pres?.lastSeen != null -> "Last seen ${timeAgo(pres.lastSeen)} ago"
                         else -> "@${chat.partnerUsername}"
                     }
-                    if (sub != null) Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (sub != null) Text(
+                        sub, style = MaterialTheme.typography.bodySmall,
+                        color = if (pres?.online == true) androidx.compose.ui.graphics.Color(0xFF3DDC84) else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text("Chat info") }, onClick = { menu = false; vm.openPage(Page.ChatInfo) })
+                    if (!chat.isGroup && chat.partnerUsername != null) DropdownMenuItem(text = { Text("View profile") }, onClick = { menu = false; vm.openProfile(chat.partnerUsername!!) })
                     DropdownMenuItem(
                         text = { Text(if (chat.muted) "Unmute notifications" else "Mute notifications") },
                         onClick = { vm.setMuted(chat.roomId, !chat.muted); menu = false },

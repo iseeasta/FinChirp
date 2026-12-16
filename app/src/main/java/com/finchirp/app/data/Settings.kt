@@ -28,6 +28,8 @@ data class AppSettings(
     val density: Density = Density.Comfortable,
     val avatarShape: AvatarShape = AvatarShape.Circle,
     val navLabels: Boolean = true,
+    val navStyle: Int = 0,               // bottom bar look, 0..7
+    val showStories: Boolean = true,     // stories strip above the chat list
     // chat
     val bubbleShape: BubbleShape = BubbleShape.Round,
     val bubbleColor: BubbleColor = BubbleColor.Accent,
@@ -81,6 +83,8 @@ class SettingsStore(ctx: Context) {
             density = enumOf("density", d.density),
             avatarShape = enumOf("avatarShape", d.avatarShape),
             navLabels = sp.getBoolean("navLabels", d.navLabels),
+            navStyle = sp.getInt("navStyle", d.navStyle),
+            showStories = sp.getBoolean("showStories", d.showStories),
             bubbleShape = enumOf("bubbleShape", d.bubbleShape),
             bubbleColor = enumOf("bubbleColor", d.bubbleColor),
             showTimestamps = sp.getBoolean("showTimestamps", d.showTimestamps),
@@ -104,7 +108,7 @@ class SettingsStore(ctx: Context) {
         sp.edit()
             .putString("theme", s.theme.name).putInt("palette", s.palette).putInt("accent", s.accent).putString("layout", s.layout.name)
             .putInt("textSize", s.textSize).putString("scenery", s.scenery.name).putString("density", s.density.name)
-            .putString("avatarShape", s.avatarShape.name).putBoolean("navLabels", s.navLabels)
+            .putString("avatarShape", s.avatarShape.name).putBoolean("navLabels", s.navLabels).putInt("navStyle", s.navStyle).putBoolean("showStories", s.showStories)
             .putString("bubbleShape", s.bubbleShape.name).putString("bubbleColor", s.bubbleColor.name)
             .putBoolean("showTimestamps", s.showTimestamps).putBoolean("showTicks", s.showTicks)
             .putBoolean("enterSends", s.enterSends).putBoolean("showPreviews", s.showPreviews)

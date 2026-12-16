@@ -48,8 +48,14 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.withStyle
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -99,6 +105,7 @@ fun HomeScreen(vm: MainViewModel) {
             ),
             selected = ui.tab.ordinal,
             showLabels = settings.navLabels,
+            style = settings.navStyle,
             onSelect = { vm.selectTab(Tab.entries[it]) },
             onPlus = { sheet = true },
             modifier = Modifier.align(Alignment.BottomCenter),
@@ -108,9 +115,8 @@ fun HomeScreen(vm: MainViewModel) {
     if (sheet) {
         ModalBottomSheet(onDismissRequest = { sheet = false }, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
             Column(Modifier.padding(horizontal = 8.dp).navigationBarsPadding().padding(bottom = 16.dp)) {
-                NavRow(Icons.Default.GroupAdd, "New group", "Up to 30 people from your contacts") { sheet = false; vm.openPage(Page.NewGroup) }
-                NavRow(Icons.Default.VpnKey, "Invite code", "Share a one-time code or enter one") { sheet = false; vm.openPage(Page.Invite) }
-                NavRow(Icons.Default.PersonAdd, "Find people", "Search by username") { sheet = false; vm.selectTab(Tab.Search) }
+                NavRow(Icons.Default.AddAPhoto, "Add to your story", "Photo or text, gone after 24 hours") { sheet = false; vm.openCreate(true) }
+                NavRow(Icons.Default.Edit, "Write a post", "Text and a photo, visible on your profile") { sheet = false; vm.openCreate(false) }
             }
         }
     }
@@ -135,17 +141,56 @@ private fun ChatsTab(vm: MainViewModel, chats: List<ChatItem>) {
         ChatFilter.Groups -> chats.filter { it.chat.isGroup }
         ChatFilter.Direct -> chats.filter { !it.chat.isGroup }
     }
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var q by rememberSaveable { mutableStateOf("") }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val logo = remember { runCatching { AppIcons[currentIcon(ctx)].tile }.getOrNull() }
+    val visible = if (q.isBlank()) shown else shown.filter {
+        val k = q.trim().lowercase()
+        it.chat.title.lowercase().contains(k) || (it.chat.partnerUsername ?: "").lowercase().contains(k) || (it.lastBody ?: "").lowercase().contains(k)
+    }
     Column(Modifier.fillMaxSize()) {
-        TabHeader("Chats") {
-            HeaderAction(Icons.Default.Search, "Search") { vm.selectTab(Tab.Search) }
-            var more by remember { mutableStateOf(false) }
-            Box {
-                HeaderAction(Icons.Default.MoreVert, "More") { more = true }
-                DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
-                    DropdownMenuItem(text = { Text("New group") }, onClick = { more = false; vm.openPage(Page.NewGroup) })
-                    DropdownMenuItem(text = { Text("Invite code") }, onClick = { more = false; vm.openPage(Page.Invite) })
+        if (searching) {
+            Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { searching = false; q = "" }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Close search") }
+                TextField(
+                    value = q, onValueChange = { q = it.take(40) }, placeholder = { Text("Search chats and groups") },
+                    singleLine = true, shape = RoundedCornerShape(28.dp),
+                    colors = TextFieldDefaults.colors(
+                        focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, disabledIndicatorColor = Color.Transparent,
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant, unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    ),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        } else {
+            Row(
+                Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 8.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (logo != null) {
+                    androidx.compose.foundation.Image(painterResource(logo), null, Modifier.size(30.dp).clip(RoundedCornerShape(9.dp)))
+                    Spacer(Modifier.width(10.dp))
+                }
+                Text(
+                    androidx.compose.ui.text.buildAnnotatedString {
+                        withStyle(androidx.compose.ui.text.SpanStyle(color = MaterialTheme.colorScheme.onBackground)) { append("Fin") }
+                        withStyle(androidx.compose.ui.text.SpanStyle(color = MaterialTheme.colorScheme.primary)) { append("Chirp") }
+                    },
+                    style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f),
+                )
+                HeaderAction(Icons.Default.Search, "Search chats") { searching = true }
+                var more by remember { mutableStateOf(false) }
+                Box {
+                    HeaderAction(Icons.Default.MoreVert, "More") { more = true }
+                    DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                        DropdownMenuItem(text = { Text("New group") }, leadingIcon = { Icon(Icons.Default.GroupAdd, null) }, onClick = { more = false; vm.openPage(Page.NewGroup) })
+                        DropdownMenuItem(text = { Text("Invite code") }, leadingIcon = { Icon(Icons.Default.VpnKey, null) }, onClick = { more = false; vm.openPage(Page.Invite) })
+                        DropdownMenuItem(text = { Text("Find people") }, leadingIcon = { Icon(Icons.Default.PersonAdd, null) }, onClick = { more = false; vm.selectTab(Tab.Search) })
+                    }
                 }
             }
+            StoriesStrip(vm)
         }
         val unread = chats.count { it.unread > 0 }
         Row(
@@ -159,7 +204,7 @@ private fun ChatsTab(vm: MainViewModel, chats: List<ChatItem>) {
                 ChatFilter.Direct to "Contacts",
             ).forEach { (f, label) -> FcChip(label, ui.filter == f) { vm.setFilter(f) } }
         }
-        if (shown.isEmpty()) {
+        if (visible.isEmpty()) {
             EmptyState(
                 if (chats.isEmpty()) "No chats yet" else "Nothing here",
                 if (chats.isEmpty()) "Find someone by username in Search, or tap + to start a group or share an invite code."
@@ -173,12 +218,16 @@ private fun ChatsTab(vm: MainViewModel, chats: List<ChatItem>) {
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                items(shown, key = { it.chat.roomId }) { ChatCard(it, settings.showPreviews, settings.showUnreadBadges) { vm.openChat(it.chat.roomId) } }
+                items(visible, key = { it.chat.roomId }) { ChatCard(it, settings.showPreviews, settings.showUnreadBadges) { vm.openChat(it.chat.roomId) } }
             }
         } else {
             LazyColumn(contentPadding = PaddingValues(top = 2.dp, bottom = FloatingBarSpace), modifier = Modifier.fillMaxSize()) {
-                items(shown, key = { it.chat.roomId }) {
-                    ChatRowItem(it, settings.density == Density.Compact, settings.showPreviews, settings.showUnreadBadges) { vm.openChat(it.chat.roomId) }
+                items(visible, key = { it.chat.roomId }) {
+                    ChatRowItem(
+                        it, settings.density == Density.Compact, settings.showPreviews, settings.showUnreadBadges,
+                        online = if (it.chat.isGroup) null else ui.presence[it.chat.partnerUsername]?.online,
+                        showDot = !it.chat.isGroup && ui.presence.containsKey(it.chat.partnerUsername),
+                    ) { vm.openChat(it.chat.roomId) }
                 }
             }
         }
@@ -217,14 +266,21 @@ private fun ChatCard(item: ChatItem, showPreview: Boolean, showBadge: Boolean, o
 }
 
 @Composable
-fun ChatRowItem(item: ChatItem, compact: Boolean, showPreview: Boolean, showBadge: Boolean, onClick: () -> Unit) {
+fun ChatRowItem(item: ChatItem, compact: Boolean, showPreview: Boolean, showBadge: Boolean, online: Boolean? = null, showDot: Boolean = false, onClick: () -> Unit) {
     val c = item.chat
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick)
             .padding(horizontal = 20.dp, vertical = if (compact) 7.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Avatar(c.emoji, c.color, if (compact) 42.dp else 52.dp)
+        Box {
+            Avatar(c.emoji, c.color, if (compact) 42.dp else 52.dp)
+            if (showDot) Box(
+                Modifier.align(Alignment.BottomEnd).size(13.dp).clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.background).padding(2.dp).clip(CircleShape)
+                    .background(if (online == true) Color(0xFF3DDC84) else Color(0xFF6B6880)),
+            )
+        }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(c.title, fontWeight = if (item.unread > 0 && showBadge) FontWeight.Bold else FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -355,11 +411,16 @@ private fun SearchTab(vm: MainViewModel, chats: List<ChatItem>) {
                             QuickTile("Invite code", Icons.Default.VpnKey, Modifier.weight(1f)) { vm.openPage(Page.Invite) }
                             QuickTile("Blocked", Icons.Default.Block, Modifier.weight(1f)) { vm.openPage(Page.Blocked) }
                         }
+                        Text("Latest posts", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
+                        if (ui.feed.isEmpty()) Text("No posts yet. Be the first: tap + to write one.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    items(ui.feed, key = { "post-" + it.id }) { p ->
+                        Box(Modifier.padding(bottom = 10.dp)) { PostCard(p, vm) }
                     }
                 }
                 results.isEmpty() -> Text("No one found.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
                 else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(top = 8.dp, bottom = FloatingBarSpace)) {
-                    items(results, key = { it.username }) { hit -> HitCard(hit, ui.busy, onRequest = { vm.sendRequest(hit.username) }) }
+                    items(results, key = { it.username }) { hit -> HitCard(hit, ui.busy, onOpen = { vm.openProfile(hit.username) }, onRequest = { vm.sendRequest(hit.username) }) }
                 }
             }
         }
@@ -383,14 +444,14 @@ private fun QuickTile(label: String, icon: ImageVector, modifier: Modifier, onCl
 }
 
 @Composable
-fun PersonCard(name: String, username: String, emoji: String, color: Int, bio: String, actions: @Composable () -> Unit) {
+fun PersonCard(name: String, username: String, emoji: String, color: Int, bio: String, onOpen: (() -> Unit)? = null, actions: @Composable () -> Unit) {
     Card(
         shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier) {
                 Avatar(emoji, color, 48.dp)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
@@ -411,8 +472,8 @@ fun PersonCard(name: String, username: String, emoji: String, color: Int, bio: S
 
 
 @Composable
-private fun HitCard(hit: SearchHit, busy: Boolean, onRequest: () -> Unit) {
-    PersonCard(hit.displayName, hit.username, hit.emoji, hit.color, hit.bio) {
+private fun HitCard(hit: SearchHit, busy: Boolean, onOpen: () -> Unit, onRequest: () -> Unit) {
+    PersonCard(hit.displayName, hit.username, hit.emoji, hit.color, hit.bio, onOpen) {
         when (hit.relation) {
             "chatting" -> Text("Chatting", color = MaterialTheme.colorScheme.onSurfaceVariant)
             "requested" -> Text("Requested", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -425,7 +486,7 @@ private fun HitCard(hit: SearchHit, busy: Boolean, onRequest: () -> Unit) {
 
 @Composable
 private fun IncomingCard(r: RequestRow, busy: Boolean, vm: MainViewModel) {
-    PersonCard(r.displayName, r.username, r.emoji, r.color, r.bio) {
+    PersonCard(r.displayName, r.username, r.emoji, r.color, r.bio, { vm.openProfile(r.username) }) {
         TextButton(onClick = { vm.respond(r.id, "block") }, enabled = !busy) {
             Text("Block", color = MaterialTheme.colorScheme.error)
         }
@@ -443,31 +504,34 @@ private fun RequestsTab(vm: MainViewModel) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     val incoming = ui.requests.filter { it.direction == "incoming" }
     val outgoing = ui.requests.filter { it.direction == "outgoing" }
+    var tab by rememberSaveable { mutableStateOf(0) }
+    // Sent requests disappear once the other person answers, so keep this list fresh while it is open.
+    LaunchedEffect(Unit) { while (true) { vm.refreshRequests(); kotlinx.coroutines.delay(15_000) } }
     NightScreen {
         Column(Modifier.fillMaxSize()) {
             TabHeader("Requests")
+            Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                ChipRow(listOf(0 to "Received ${incoming.size}", 1 to "Sent ${outgoing.size}"), tab) { tab = it }
+            }
+            val list = if (tab == 0) incoming else outgoing
             LazyColumn(
                 Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = FloatingBarSpace),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = FloatingBarSpace),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                if (ui.requests.isEmpty()) {
+                if (list.isEmpty()) {
                     item {
                         Box(Modifier.fillMaxWidth().padding(top = 40.dp), contentAlignment = Alignment.Center) {
-                            EmptyState("No pending requests", "When someone asks to chat, it will appear here.") { EnvelopeArt() }
+                            if (tab == 0) EmptyState("No requests", "When someone asks to chat, it will appear here.") { EnvelopeArt() }
+                            else EmptyState("Nothing sent", "Requests you send wait here until the person answers.") { EnvelopeArt() }
                         }
                     }
                 }
-                if (incoming.isNotEmpty()) {
-                    item { SubHeading("Wants to chat with you  ·  ${incoming.size}") }
-                    items(incoming, key = { it.id }) { r -> IncomingCard(r, ui.busy, vm) }
-                }
-                if (outgoing.isNotEmpty()) {
-                    item { SubHeading("Sent by you  ·  ${outgoing.size}") }
-                    items(outgoing, key = { it.id }) { r ->
-                        PersonCard(r.displayName, r.username, r.emoji, r.color, r.bio) {
-                            OutlinedButton(onClick = { vm.cancelRequest(r.id) }, enabled = !ui.busy) { Text("Cancel") }
-                        }
+                if (tab == 0) items(incoming, key = { it.id }) { r -> IncomingCard(r, ui.busy, vm) }
+                else items(outgoing, key = { it.id }) { r ->
+                    PersonCard(r.displayName, r.username, r.emoji, r.color, r.bio, { vm.openProfile(r.username) }) {
+                        Text("Pending", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 8.dp))
+                        OutlinedButton(onClick = { vm.cancelRequest(r.id) }, enabled = !ui.busy) { Text("Cancel") }
                     }
                 }
             }
@@ -514,7 +578,10 @@ private fun MeTab(vm: MainViewModel) {
             }
         }
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-            // customise card with a live thumbnail of the banner
+            GroupCard {
+                NavRow(Icons.Default.Person, "View my profile", "See it the way others do") { vm.openMyProfile() }
+            }
+            Spacer(Modifier.height(14.dp))
             GroupCard {
                 Row(
                     Modifier.fillMaxWidth().clickable { vm.openPage(Page.EditProfile) }.padding(12.dp),

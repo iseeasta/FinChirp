@@ -70,6 +70,12 @@ data class ProfileRow(
     val role: String = "user",
     val banner: String = "p:night",
     @SerialName("avatar_border") val border: String = "glow",
+    val location: String = "",
+    @SerialName("birth_date") val birth: String? = null,
+    val interests: String = "",
+    @SerialName("show_online") val showOnline: Boolean = true,
+    @SerialName("show_last_seen") val showLastSeen: Boolean = true,
+    @SerialName("show_story_views") val showStoryViews: Boolean = true,
 )
 
 @Serializable
@@ -192,6 +198,7 @@ class Repo(ctx: Context) {
         install(Storage)
     }
     val prefs = Prefs(ctx)
+    val social: SocialApi by lazy { SocialApi(this) }
     val settings = SettingsStore(ctx)
     private val db = Room.databaseBuilder(ctx, AppDb::class.java, "finchirp.db")
         .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
@@ -220,10 +227,11 @@ class Repo(ctx: Context) {
     suspend fun fetchMyProfile(): MyProfile? {
         val me = myId() ?: return null
         val row = supabase.postgrest.from("profiles")
-            .select(Columns.list("username", "display_name", "avatar_emoji", "avatar_color", "bio", "discoverable", "role", "banner", "avatar_border")) {
+            .select(Columns.list("username", "display_name", "avatar_emoji", "avatar_color", "bio", "discoverable", "role", "banner", "avatar_border", "location", "birth_date", "interests", "show_online", "show_last_seen", "show_story_views")) {
                 filter { eq("user_id", me) }
             }.decodeList<ProfileRow>().firstOrNull() ?: return null
-        return MyProfile(row.username, row.displayName, row.emoji, row.color, row.bio, row.discoverable, row.role, row.banner, row.border)
+        return MyProfile(row.username, row.displayName, row.emoji, row.color, row.bio, row.discoverable, row.role, row.banner, row.border,
+            row.location, row.birth, row.interests, row.showOnline, row.showLastSeen, row.showStoryViews)
     }
 
     suspend fun saveProfile(p: MyProfile): OpResult {
@@ -241,6 +249,7 @@ class Repo(ctx: Context) {
             put("p_banner", p.banner)
             put("p_border", p.border)
         }).decodeAs<OpResult>()
+        if (style.ok) runCatching { social.setDetails(p.location, p.birth, p.interests) }
         if (style.ok) prefs.profile = p.copy(role = prefs.profile?.role ?: p.role)
         return style
     }
@@ -468,6 +477,7 @@ class Repo(ctx: Context) {
         val uid = myId() ?: error("not signed in")
         // Photos live in Storage; SQL deletes don't remove backend files, so remove them first.
         runCatching { supabase.storage.from("profile").delete("$uid/avatar.jpg", "$uid/banner.jpg") }
+        social.deleteAllMyFiles()
         supabase.postgrest.rpc("delete_my_account")
         runCatching { supabase.auth.signOut() }
         wipeLocal()

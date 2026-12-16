@@ -27,6 +27,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -48,6 +49,7 @@ enum class Page {
     None, Chat, EditProfile, Blocked, Invite,
     Appearance, Notifications, Privacy, About, NewGroup, EditGroup, ChatInfo, NewPoll,
     ChatSettings, Storage, Staff, ChatWallpaper, Groups, Contacts,
+    Profile, FollowList, Create, Stories, Viewers,
 }
 enum class ChatFilter { All, Unread, Groups, Direct }
 
@@ -80,6 +82,19 @@ data class UiState(
     val partner: com.finchirp.app.data.PublicProfile? = null,
     val chatSearch: String? = null, // non-null while the in-chat search bar is open
     val hub: Boolean = false, // true while browsing sub-pages opened from the Settings hub
+    // social
+    val prevPage: Page = Page.None,
+    val card: com.finchirp.app.data.ProfileCard? = null,
+    val cardPosts: List<com.finchirp.app.data.PostRow> = emptyList(),
+    val cardMutuals: List<com.finchirp.app.data.MiniPerson> = emptyList(),
+    val followList: List<com.finchirp.app.data.MiniPerson> = emptyList(),
+    val followKind: String = "followers",
+    val feed: List<com.finchirp.app.data.PostRow> = emptyList(),
+    val stories: List<com.finchirp.app.data.StoryRow> = emptyList(),
+    val storyOf: String? = null, // username whose stories are being watched
+    val viewers: List<com.finchirp.app.data.ViewerRow> = emptyList(),
+    val presence: Map<String, com.finchirp.app.data.PresenceRow> = emptyMap(),
+    val createStory: Boolean = false,
 )
 
 private val USERNAME = Regex("^[a-z0-9_]{3,20}$")
@@ -146,7 +161,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             Push.registerCurrentToken(theApp)
             ensureRealtime()
             viewModelScope.launch { syncIfPossible(); refreshRequests(); refreshPeople(); refreshPolls() }
+            startPresence()
         }
+    }
+
+    private var presenceJob: kotlinx.coroutines.Job? = null
+    private fun startPresence() {
+        presenceJob?.cancel()
+        presenceJob = viewModelScope.launch {
+            while (true) {
+                runCatching { repo.social.touch() }
+                refreshPresence()
+                refreshStories()
+                delay(60_000)
+            }
+        }
+    }
+
+    suspend fun refreshPresence() {
+        val names = chats.value.filter { !it.chat.isGroup }.mapNotNull { it.chat.partnerUsername }
+        runCatching { repo.social.presence(names) }.onSuccess { l -> _ui.update { it.copy(presence = l.associateBy { r -> r.username }) } }
+    }
+
+    suspend fun refreshStories() {
+        runCatching { repo.social.stories() }.onSuccess { l -> _ui.update { it.copy(stories = l) } }
     }
 
     fun onStop() {
@@ -154,6 +192,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         theApp.foreground = false
         realtimeJob?.cancel()
         realtimeJob = null
+        presenceJob?.cancel()
     }
 
     // ───── boot ─────
@@ -203,6 +242,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val res = repo.saveProfile(p)
         if (res.ok && p.emoji.startsWith("@")) prefs.assignedAvatar = p.emoji
         if (!res.ok) return@launchBusy fail(profileError(res))
+        runCatching { repo.social.setPresenceSettings(p.showOnline, p.showLastSeen, p.showStoryViews) }
         enterMain()
     }
 
@@ -262,6 +302,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun selectTab(t: Tab) {
         _ui.update { it.copy(tab = t, error = null) }
         if (t == Tab.Requests) viewModelScope.launch { refreshRequests() }
+        if (t == Tab.Search) refreshFeed()
+        if (t == Tab.Chats) viewModelScope.launch { refreshStories(); refreshPresence() }
     }
 
     fun openChat(roomId: String) {
@@ -296,6 +338,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             when (it.page) {
                 Page.Chat -> if (it.chatSearch != null) it.copy(chatSearch = null) else it.copy(page = Page.None, roomId = null)
                 Page.Blocked -> it.copy(page = Page.Privacy)
+                Page.FollowList -> it.copy(page = Page.Profile)
+                Page.Viewers -> it.copy(page = Page.Stories)
+                Page.Stories -> it.copy(page = it.prevPage, storyOf = null)
+                Page.Profile -> it.copy(page = it.prevPage, card = null)
                 Page.ChatInfo, Page.NewPoll -> it.copy(page = Page.Chat)
                 Page.ChatWallpaper -> it.copy(page = Page.ChatInfo)
                 Page.EditGroup -> it.copy(page = Page.ChatInfo)
@@ -641,6 +687,102 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { repo.deleteAccount() }
             .onSuccess { _ui.update { UiState(stage = Stage.NeedProfile) } }
             .onFailure { fail("Couldn't delete your account. Nothing was changed. Try again.") }
+    }
+
+    // ───── social ─────
+
+    fun openProfile(username: String) {
+        _ui.update { it.copy(prevPage = if (it.page == Page.Profile) it.prevPage else it.page, page = Page.Profile, card = null, cardPosts = emptyList(), cardMutuals = emptyList(), error = null) }
+        viewModelScope.launch {
+            val c = runCatching { repo.social.card(username) }.getOrNull()
+            if (c == null) { _ui.update { it.copy(page = it.prevPage, info = "Profile not available.") }; return@launch }
+            _ui.update { it.copy(card = c) }
+            launch { runCatching { repo.social.posts(username) }.onSuccess { l -> _ui.update { it.copy(cardPosts = l) } } }
+            if (!c.isMe) launch { runCatching { repo.social.mutuals(username) }.onSuccess { l -> _ui.update { it.copy(cardMutuals = l) } } }
+        }
+    }
+
+    fun openMyProfile() = _ui.value.me?.let { openProfile(it.username) }
+
+    fun toggleFollow() = launchBusy {
+        val c = _ui.value.card ?: return@launchBusy
+        if (c.iFollow) repo.social.unfollow(c.username) else repo.social.follow(c.username)
+        val n = repo.social.card(c.username) ?: c
+        _ui.update { it.copy(card = n) }
+        refreshStories()
+    }
+
+    fun openFollowList(kind: String) {
+        val c = _ui.value.card ?: return
+        _ui.update { it.copy(page = Page.FollowList, followKind = kind, followList = emptyList()) }
+        viewModelScope.launch { runCatching { repo.social.follows(c.username, kind) }.onSuccess { l -> _ui.update { it.copy(followList = l) } } }
+    }
+
+    fun messageFromProfile(username: String) {
+        val existing = chats.value.firstOrNull { !it.chat.isGroup && it.chat.partnerUsername == username }
+        if (existing != null) { _ui.update { it.copy(tab = Tab.Chats) }; openChat(existing.chat.roomId) }
+        else sendRequest(username)
+    }
+
+    fun blockFromProfile(username: String) = launchBusy {
+        repo.blockUser(username)
+        refreshChatsQuiet()
+        _ui.update { it.copy(page = Page.None, card = null, info = "Blocked @$username") }
+    }
+
+    fun refreshFeed() = viewModelScope.launch {
+        runCatching { repo.social.posts(null, null, 30) }.onSuccess { l -> _ui.update { it.copy(feed = l) } }
+    }
+
+    fun openCreate(story: Boolean) = _ui.update { it.copy(page = Page.Create, createStory = story, error = null, prevPage = Page.None) }
+
+    fun publish(story: Boolean, text: String, jpeg: ByteArray?, bg: Int) = launchBusy {
+        if (text.isBlank() && jpeg == null) return@launchBusy fail("Write something or add a photo.")
+        val path = try { jpeg?.let { repo.social.uploadImage(it) } } catch (e: Exception) {
+            return@launchBusy fail("Couldn't upload the photo (${e.javaClass.simpleName}: ${(e.message ?: "").lineSequence().firstOrNull()?.take(100)})")
+        }
+        try {
+            if (story) repo.social.createStory(text.trim(), path, bg) else repo.social.createPost(text.trim(), path)
+        } catch (e: RestException) {
+            return@launchBusy fail(if ((e.message ?: "").contains("slow down")) "You're posting too fast. Try again in a bit." else "The server refused that.")
+        }
+        _ui.update { it.copy(page = Page.None, info = if (story) "Story added. It disappears in 24 hours." else "Posted") }
+        if (story) refreshStories() else refreshFeed()
+    }
+
+    fun deletePost(id: String) = viewModelScope.launch {
+        runCatching { repo.social.deletePost(id) }
+        _ui.update { s -> s.copy(feed = s.feed.filter { it.id != id }, cardPosts = s.cardPosts.filter { it.id != id }, info = "Post deleted") }
+    }
+
+    fun openStories(username: String) {
+        _ui.update { it.copy(prevPage = it.page, page = Page.Stories, storyOf = username) }
+    }
+
+    fun storySeen(id: String) = viewModelScope.launch {
+        runCatching { repo.social.viewStory(id) }
+        _ui.update { s -> s.copy(stories = s.stories.map { if (it.id == id) it.copy(seen = true) else it }) }
+    }
+
+    fun openViewers(id: String) {
+        _ui.update { it.copy(page = Page.Viewers, viewers = emptyList()) }
+        viewModelScope.launch { runCatching { repo.social.viewers(id) }.onSuccess { l -> _ui.update { it.copy(viewers = l) } } }
+    }
+
+    fun deleteStory(id: String) = viewModelScope.launch {
+        runCatching { repo.social.deleteStory(id) }
+        _ui.update { s -> s.copy(stories = s.stories.filter { it.id != id }) }
+        refreshStories()
+    }
+
+    fun setPresenceSettings(online: Boolean? = null, lastSeen: Boolean? = null, storyViews: Boolean? = null) = launchBusy {
+        val me = _ui.value.me ?: return@launchBusy
+        val next = me.copy(
+            showOnline = online ?: me.showOnline, showLastSeen = lastSeen ?: me.showLastSeen, showStoryViews = storyViews ?: me.showStoryViews,
+        )
+        repo.social.setPresenceSettings(next.showOnline, next.showLastSeen, next.showStoryViews)
+        repo.prefs.profile = next
+        _ui.update { it.copy(me = next) }
     }
 
     fun startOver() = launchBusy {

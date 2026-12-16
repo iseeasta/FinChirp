@@ -137,6 +137,11 @@ fun FinChirpApp(vm: MainViewModel) {
                     Page.Blocked -> BlockedScreen(vm)
                     Page.Invite -> InviteScreen(vm)
                     Page.Groups -> GroupsScreen(vm)
+                    Page.Profile -> ProfileScreen(vm)
+                    Page.FollowList -> FollowListScreen(vm)
+                    Page.Create -> CreateScreen(vm)
+                    Page.Stories -> StoryViewerScreen(vm)
+                    Page.Viewers -> ViewersScreen(vm)
                     Page.Contacts -> ContactsScreen(vm)
                 }
             }
@@ -200,31 +205,48 @@ private fun UsernameStatus(u: String) {
 /** First-run profile: handle, then "I am a…" (an avatar is assigned, not picked), then about. */
 @Composable
 fun CreateProfileScreen(busy: Boolean, onSubmit: (MyProfile) -> Unit) {
+    val steps = listOf("Account", "You", "Details", "Privacy")
     var step by rememberSaveable { mutableStateOf(0) }
     var username by rememberSaveable { mutableStateOf("") }
     var name by rememberSaveable { mutableStateOf("") }
     var girl by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    var avatarKey by rememberSaveable { mutableStateOf("") }
+    var birth by rememberSaveable { mutableStateOf<String?>(null) }
+    var location by rememberSaveable { mutableStateOf("") }
+    var interests by rememberSaveable { mutableStateOf(listOf<String>()) }
     var bio by rememberSaveable { mutableStateOf("") }
     var discoverable by rememberSaveable { mutableStateOf(true) }
+    var showOnline by rememberSaveable { mutableStateOf(true) }
+    var showSeen by rememberSaveable { mutableStateOf(true) }
 
     val usernameOk = Regex("^[a-z0-9_]{3,20}$").matches(username)
     val nameOk = name.trim().isNotEmpty()
+    val last = step == steps.lastIndex
 
     Column(Modifier.fillMaxSize().imePadding()) {
         ScreenHeader("Create your profile", onBack = if (step > 0) ({ step -= 1 }) else null)
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            repeat(3) { i ->
-                Box(
-                    Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(2.dp))
-                        .background(if (i <= step) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
+        // step indicator: numbered dots with labels
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            steps.forEachIndexed { i, label ->
+                val done = i < step
+                val on = i <= step
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        Modifier.size(28.dp).clip(CircleShape)
+                            .background(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (done) Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(16.dp))
+                        else Text("${i + 1}", style = MaterialTheme.typography.labelMedium, color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text(label, style = MaterialTheme.typography.labelSmall, color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (i < steps.lastIndex) Box(
+                    Modifier.weight(1f).padding(horizontal = 6.dp).padding(bottom = 14.dp).height(2.dp).clip(RoundedCornerShape(1.dp))
+                        .background(if (i < step) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
                 )
             }
         }
-        Text(
-            when (step) { 0 -> "Step 1 of 3 · Your handle"; 1 -> "Step 2 of 3 · About your avatar"; else -> "Step 3 of 3 · About you" },
-            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
-        )
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
             androidx.compose.animation.AnimatedContent(
                 targetState = step,
@@ -236,11 +258,11 @@ fun CreateProfileScreen(busy: Boolean, onSubmit: (MyProfile) -> Unit) {
                 label = "profileStep",
             ) { st ->
                 Column {
+                    Spacer(Modifier.height(12.dp))
                     when (st) {
                         0 -> {
-                            Spacer(Modifier.height(8.dp))
-                            Text("Welcome to FinChirp", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                            Text("Choose how people will find and see you.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Create your account", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                            Text("Pick a unique username. People use it to find you.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(Modifier.height(20.dp))
                             OutlinedTextField(
                                 value = username,
@@ -255,63 +277,104 @@ fun CreateProfileScreen(busy: Boolean, onSubmit: (MyProfile) -> Unit) {
                             OutlinedTextField(
                                 value = name, onValueChange = { name = it.take(30) },
                                 label = { Text("Display name") }, singleLine = true, shape = RoundedCornerShape(16.dp),
-                                supportingText = { Text("This is what people see in chats. ${name.length}/30") },
+                                supportingText = { Text("Shown in chats and on your profile. ${name.length}/30") },
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
                         1 -> {
-                            Spacer(Modifier.height(8.dp))
-                            Text("I am a…", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                            Text(
-                                "We give you a random anime avatar that matches. You don't pick it, and you can switch to your own photo later.",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            Text("Tell us who you are", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                            Text("This picks your starting avatar. You can switch to your own photo any time.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(Modifier.height(20.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 listOf(true to "Girl", false to "Boy").forEach { (isGirl, label) ->
                                     val sel = girl == isGirl
                                     Box(
-                                        Modifier.weight(1f).height(110.dp).clip(RoundedCornerShape(20.dp))
+                                        Modifier.weight(1f).height(72.dp).clip(RoundedCornerShape(20.dp))
                                             .background(if (sel) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceVariant)
                                             .border(if (sel) 2.dp else 1.dp, if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
-                                            .clickable { girl = isGirl },
+                                            .clickable {
+                                                girl = isGirl
+                                                avatarKey = Presets.filter { it.female == isGirl }.random().key
+                                            },
                                         contentAlignment = Alignment.Center,
-                                    ) { Text(label, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold) }
+                                    ) { Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) }
                                 }
                             }
-                            Spacer(Modifier.height(12.dp))
-                            Text(
-                                "This only decides which set the avatar comes from. It isn't stored as a profile field.",
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            if (girl != null && avatarKey.isNotEmpty()) {
+                                Spacer(Modifier.height(24.dp))
+                                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                                    BorderedAvatar("glow", 120.dp) { Avatar("@$avatarKey", 0, 120.dp, circle = true) }
+                                    Spacer(Modifier.height(10.dp))
+                                    Text("Meet your avatar", fontWeight = FontWeight.SemiBold)
+                                    Text("Assigned at random. It isn't stored as a gender on your profile.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                                }
+                            }
                         }
-                        else -> {
-                            Spacer(Modifier.height(8.dp))
+                        2 -> {
+                            Text("Add some details", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                            Text("All optional. They appear on your profile, and you can edit them later.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.height(20.dp))
+                            BirthdayField(birth) { birth = it }
+                            Text("Only your age is shown, never your birthday. You must be 13 or older.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
+                            Spacer(Modifier.height(14.dp))
+                            LocationField(location) { location = it }
+                            Spacer(Modifier.height(18.dp))
+                            InterestPicker(interests) { interests = it }
+                            Spacer(Modifier.height(18.dp))
                             OutlinedTextField(
                                 value = bio, onValueChange = { bio = it.take(140) },
                                 label = { Text("Bio (optional)") }, supportingText = { Text("${bio.length}/140") },
                                 minLines = 3, maxLines = 5, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth(),
                             )
-                            Spacer(Modifier.height(10.dp))
+                        }
+                        else -> {
+                            Text("Review and privacy", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                            Text("This is how your profile starts out.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.height(16.dp))
                             GroupCard {
-                                SwitchRow("Findable by username", "Off = nobody can find you in search. You can change this later in Privacy & Security.", discoverable) { discoverable = it }
+                                Box {
+                                    ProfileBanner("p:night", Modifier.fillMaxWidth().height(96.dp), fade = false)
+                                    Row(Modifier.padding(top = 56.dp, start = 16.dp, end = 16.dp, bottom = 14.dp), verticalAlignment = Alignment.Bottom) {
+                                        BorderedAvatar("glow", 72.dp) { Avatar("@$avatarKey", 0, 72.dp, circle = true) }
+                                        Spacer(Modifier.width(12.dp))
+                                        Column(Modifier.padding(bottom = 4.dp)) {
+                                            Text(name.trim(), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                                            Text("@$username", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
+                                }
+                                if (bio.isNotBlank() || interests.isNotEmpty() || location.isNotBlank()) Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
+                                    if (bio.isNotBlank()) Text(bio.trim(), style = MaterialTheme.typography.bodyMedium)
+                                    if (location.isNotBlank()) Text(location.trim(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    if (interests.isNotEmpty()) Text(interests.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                                }
                             }
-                            Footnote("Stored on the server: username, display name, avatar, bio. Theme, notification settings, mute choices and read state stay on this phone.")
+                            Spacer(Modifier.height(16.dp))
+                            GroupCard {
+                                SwitchRow("Show me in search", if (discoverable) "Others can find you by @$username" else "Hidden. Invite codes still work.", discoverable) { discoverable = it }
+                                RowDivider()
+                                SwitchRow("Show when I'm online", "Green dot next to your name", showOnline) { showOnline = it }
+                                RowDivider()
+                                SwitchRow("Show last seen", "When you were last active", showSeen) { showSeen = it }
+                            }
+                            Footnote("You can change all of this later in Privacy & Security.")
                         }
                     }
                 }
             }
             Spacer(Modifier.height(16.dp))
         }
-        val last = step == 2
-        val canNext = when (step) { 0 -> usernameOk && nameOk; 1 -> girl != null; else -> true }
+        val canNext = when (step) { 0 -> usernameOk && nameOk; 1 -> girl != null && avatarKey.isNotEmpty(); else -> true }
         Button(
             onClick = {
                 if (!last) step += 1
-                else {
-                    val pool = Presets.filter { it.female == (girl == true) }
-                    onSubmit(MyProfile(username, name.trim(), "@" + pool.random().key, 0, bio.trim(), discoverable))
-                }
+                else onSubmit(
+                    MyProfile(
+                        username, name.trim(), "@$avatarKey", 0, bio.trim(), discoverable,
+                        location = location.trim(), birth = birth, interests = interests.joinToString(", "),
+                        showOnline = showOnline, showLastSeen = showSeen,
+                    )
+                )
             },
             enabled = canNext && !busy,
             shape = RoundedCornerShape(20.dp),
@@ -331,6 +394,9 @@ fun EditProfileScreen(vm: MainViewModel) {
     var emoji by rememberSaveable { mutableStateOf(me.emoji) }
     var banner by rememberSaveable { mutableStateOf(me.banner) }
     var border by rememberSaveable { mutableStateOf(me.border) }
+    var birth by rememberSaveable { mutableStateOf(me.birth) }
+    var location by rememberSaveable { mutableStateOf(me.location) }
+    var interests by rememberSaveable { mutableStateOf(parseInterests(me.interests)) }
     var newAvatar by remember { mutableStateOf<Pair<ByteArray, android.graphics.Bitmap>?>(null) }
     var newBanner by remember { mutableStateOf<Pair<ByteArray, android.graphics.Bitmap>?>(null) }
 
@@ -442,12 +508,19 @@ fun EditProfileScreen(vm: MainViewModel) {
                     placeholder = { Text("Bio (optional)") }, supportingText = { Text("${bio.length}/140") },
                     minLines = 3, maxLines = 5, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth(),
                 )
+                Spacer(Modifier.height(20.dp))
+                SubHeading("Details")
+                BirthdayField(birth) { birth = it }
+                Spacer(Modifier.height(12.dp))
+                LocationField(location) { location = it }
+                Spacer(Modifier.height(16.dp))
+                InterestPicker(interests) { interests = it }
                 Footnote("Photos and banners are public to anyone who can see your profile. Don't upload anything you wouldn't post openly.")
                 Spacer(Modifier.height(16.dp))
             }
         }
         Button(
-            onClick = { vm.updateProfile(me.copy(displayName = name.trim(), bio = bio.trim(), emoji = emoji, banner = banner, border = border), newAvatar?.first, newBanner?.first) },
+            onClick = { vm.updateProfile(me.copy(displayName = name.trim(), bio = bio.trim(), emoji = emoji, banner = banner, border = border, birth = birth, location = location.trim(), interests = interests.joinToString(", ")), newAvatar?.first, newBanner?.first) },
             enabled = name.trim().isNotEmpty() && !ui.busy,
             shape = RoundedCornerShape(20.dp),
             modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(20.dp).height(52.dp),
