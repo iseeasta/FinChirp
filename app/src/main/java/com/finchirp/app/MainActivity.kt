@@ -38,6 +38,7 @@ class MainActivity : FragmentActivity() {
     /** True while the app lock is covering the UI. Starts locked; re-locks whenever the app leaves the screen. */
     private val locked = mutableStateOf(true)
     private var prompting = false
+    private val lockMessage = mutableStateOf<String?>(null)
 
     private val vm: MainViewModel by viewModels()
 
@@ -48,7 +49,11 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) = vm.onStart()
-            override fun onStop(owner: LifecycleOwner) { vm.onStop(); locked.value = true }
+            override fun onResume(owner: LifecycleOwner) {
+                // The prompt can only be shown while the app is in front, so ask every time we come back.
+                if ((application as App).repo.settings.state.value.appLock && locked.value) authenticate()
+            }
+            override fun onStop(owner: LifecycleOwner) { vm.onStop(); locked.value = true; prompting = false }
         })
 
         // Ask for notification permission once, when the user first reaches the main screen.
@@ -91,9 +96,12 @@ class MainActivity : FragmentActivity() {
                 else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
             }
             val isLocked = s.appLock && locked.value
-            LaunchedEffect(isLocked) { if (isLocked) authenticate() else if (!s.appLock) locked.value = false }
+            LaunchedEffect(isLocked) {
+                if (!s.appLock) locked.value = false
+                else if (isLocked && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) authenticate()
+            }
             FinChirpTheme(s) {
-                if (isLocked) com.finchirp.app.ui.LockScreen(onUnlock = { authenticate() })
+                if (isLocked) com.finchirp.app.ui.LockScreen(message = lockMessage.value, onUnlock = { authenticate() })
                 else FinChirpApp(vm)
             }
         }
@@ -105,12 +113,17 @@ class MainActivity : FragmentActivity() {
         val prompt = BiometricPrompt(
             this, ContextCompat.getMainExecutor(this),
             object : BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) { prompting = false; locked.value = false }
-                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) { prompting = false }
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) { prompting = false; lockMessage.value = null; locked.value = false }
+                override fun onAuthenticationFailed() { lockMessage.value = "Not recognised, try again" }
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    prompting = false
+                    lockMessage.value = if (errorCode == BiometricPrompt.ERROR_USER_CANCELED || errorCode == BiometricPrompt.ERROR_CANCELED) null else errString.toString()
+                }
             },
         )
         val info = BiometricPrompt.PromptInfo.Builder()
             .setTitle("Unlock FinChirp")
+            .setSubtitle("Use your fingerprint, face or screen lock")
             .setAllowedAuthenticators(
                 androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK or
                     androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL

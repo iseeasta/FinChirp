@@ -33,6 +33,9 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.runtime.remember
+import androidx.compose.ui.res.painterResource
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -490,14 +493,35 @@ fun ChatWallpaperLayer(index: Int, modifier: Modifier = Modifier) {
 
 /** Shown instead of the app while the app lock is active. */
 @Composable
-fun LockScreen(onUnlock: () -> Unit) {
+fun LockScreen(message: String?, onUnlock: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val icon = remember { runCatching { AppIcons[currentIcon(ctx)].tile }.getOrNull() }
     NightScreen {
         Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(Icons.Default.Lock, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(56.dp))
-            Spacer(Modifier.height(16.dp))
-            Text("FinChirp is locked", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(20.dp))
-            androidx.compose.material3.Button(onClick = onUnlock) { Text("Unlock") }
+            if (icon != null) {
+                androidx.compose.foundation.Image(
+                    painterResource(icon), null,
+                    modifier = Modifier.size(84.dp).clip(RoundedCornerShape(24.dp)),
+                )
+                Spacer(Modifier.height(20.dp))
+            }
+            Text("FinChirp is locked", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                message ?: "Your chats are hidden until you unlock",
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (message != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(32.dp))
+            Box(
+                Modifier.size(84.dp).clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f))
+                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f), CircleShape)
+                    .clickable(onClick = onUnlock),
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Default.Fingerprint, "Unlock", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(44.dp)) }
+            Spacer(Modifier.height(12.dp))
+            Text("Tap to unlock", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
