@@ -8,6 +8,8 @@ import androidx.biometric.BiometricManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -95,6 +97,36 @@ fun AppearanceScreen(vm: MainViewModel) {
         SubHeading("Preview")
         ChatPreview(s)
 
+        SubHeading("App icon")
+        AppIconPicker(vm, s)
+
+        SubHeading("Colour theme")
+        GroupCard {
+            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                Text("Colourways from the app icons. Tints the backgrounds, cards and accent.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(12.dp))
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Palettes.forEachIndexed { i, p ->
+                        val sel = i == s.palette
+                        Column(
+                            Modifier.clip(RoundedCornerShape(16.dp)).clickable { vm.updateSettings { it.copy(palette = i, accent = -1) } }.padding(4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Box(
+                                Modifier.size(56.dp).clip(CircleShape).background(p.surface)
+                                    .border(if (sel) 3.dp else 1.dp, if (sel) p.accent else p.border, CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Box(Modifier.size(26.dp).clip(CircleShape).background(p.accent))
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text(p.name, style = MaterialTheme.typography.labelSmall, color = if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+
         SubHeading("Theme")
         GroupCard {
             OptionRow(
@@ -105,7 +137,10 @@ fun AppearanceScreen(vm: MainViewModel) {
             RowDivider()
             Column(Modifier.fillMaxWidth().padding(16.dp)) {
                 Text("Accent colour", fontWeight = FontWeight.Medium)
-                Text(Accents.getOrNull(s.accent)?.name ?: "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    if (s.accent in Accents.indices) Accents[s.accent].name else "Follows the colour theme (${Palettes[s.palette.coerceIn(0, Palettes.lastIndex)].name})",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 Spacer(Modifier.height(10.dp))
                 Accents.chunked(5).forEach { row ->
                     Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -120,6 +155,7 @@ fun AppearanceScreen(vm: MainViewModel) {
                         }
                     }
                 }
+                if (s.accent != -1) TextButton(onClick = { vm.updateSettings { it.copy(accent = -1) } }) { Text("Use the colour theme's accent") }
             }
             RowDivider()
             OptionRow(
@@ -156,6 +192,57 @@ fun AppearanceScreen(vm: MainViewModel) {
             ) { v -> vm.updateSettings { it.copy(textSize = v) } }
         }
         Footnote("Appearance is stored on this phone only.")
+    }
+}
+
+/** 4x4 grid of the launcher icons. Tapping one switches the home-screen icon; tile 1 is the default. */
+@Composable
+private fun AppIconPicker(vm: MainViewModel, s: com.finchirp.app.data.AppSettings) {
+    val ctx = LocalContext.current
+    var current by remember { mutableStateOf(currentIcon(ctx)) }
+    GroupCard {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            AppIcons.chunked(4).forEach { row ->
+                Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    row.forEach { ic ->
+                        val sel = ic.index == current
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(72.dp)) {
+                            Box(
+                                Modifier.size(64.dp).clip(RoundedCornerShape(18.dp))
+                                    .border(if (sel) 3.dp else 0.dp, if (sel) MaterialTheme.colorScheme.primary else Color.Transparent, RoundedCornerShape(18.dp))
+                                    .clickable {
+                                        if (!sel) runCatching { setAppIcon(ctx, ic.index) }
+                                            .onSuccess { current = ic.index; vm.say("Icon changed. Your launcher may take a moment to update.") }
+                                            .onFailure { vm.say("Couldn't change the icon on this phone.") }
+                                    },
+                            ) {
+                                androidx.compose.foundation.Image(
+                                    painterResource(ic.tile), ic.name,
+                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize().padding(if (sel) 3.dp else 0.dp).clip(RoundedCornerShape(16.dp)),
+                                )
+                                if (sel) Box(
+                                    Modifier.align(Alignment.BottomEnd).padding(4.dp).size(20.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
+                                    contentAlignment = Alignment.Center,
+                                ) { Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(14.dp)) }
+                            }
+                            Text(
+                                ic.name, style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                                color = if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+            val ic = AppIcons.first { it.index == current }
+            androidx.compose.material3.OutlinedButton(
+                onClick = { vm.updateSettings { it.copy(palette = ic.palette, accent = -1) } },
+                enabled = s.palette != ic.palette || s.accent != -1,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Match app colours to this icon (${Palettes[ic.palette].name})") }
+            Footnote("Default is Classic light. Some launchers need a few seconds, or close the app, to show the new icon.")
+        }
     }
 }
 

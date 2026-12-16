@@ -20,7 +20,8 @@ enum class Scenery { Off, Subtle, Rich }
 data class AppSettings(
     // appearance
     val theme: ThemeMode = ThemeMode.Dark,
-    val accent: Int = 0,                 // index into the accent palette
+    val palette: Int = 0,                // colour theme (matches the app icon colourways), index into Palettes
+    val accent: Int = -1,                // -1 = use the colour theme's accent, otherwise index into Accents
     val layout: HomeLayout = HomeLayout.List,
     val textSize: Int = 1,               // 0 small, 1 normal, 2 large, 3 extra large
     val scenery: Scenery = Scenery.Subtle,
@@ -72,6 +73,7 @@ class SettingsStore(ctx: Context) {
         val d = AppSettings()
         return AppSettings(
             theme = enumOf("theme", d.theme),
+            palette = sp.getInt("palette", d.palette),
             accent = sp.getInt("accent", d.accent),
             layout = enumOf("layout", d.layout),
             textSize = sp.getInt("textSize", d.textSize),
@@ -100,7 +102,7 @@ class SettingsStore(ctx: Context) {
 
     private fun write(s: AppSettings) {
         sp.edit()
-            .putString("theme", s.theme.name).putInt("accent", s.accent).putString("layout", s.layout.name)
+            .putString("theme", s.theme.name).putInt("palette", s.palette).putInt("accent", s.accent).putString("layout", s.layout.name)
             .putInt("textSize", s.textSize).putString("scenery", s.scenery.name).putString("density", s.density.name)
             .putString("avatarShape", s.avatarShape.name).putBoolean("navLabels", s.navLabels)
             .putString("bubbleShape", s.bubbleShape.name).putString("bubbleColor", s.bubbleColor.name)

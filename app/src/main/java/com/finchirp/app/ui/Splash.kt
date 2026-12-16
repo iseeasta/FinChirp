@@ -50,12 +50,13 @@ fun SplashScreen() {
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(
-                Modifier.size(104.dp).scale(logoScale.value).alpha(logoAlpha.value)
-                    .clip(RoundedCornerShape(30.dp))
-                    .background(Brush.linearGradient(listOf(Color(0xFF7C5CF0), Color(0xFFB9A2F5)))),
-                contentAlignment = Alignment.Center,
-            ) { Text("🐦", fontSize = 54.sp) }
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            val tile = remember { AppIcons.first { it.index == currentIcon(ctx) }.tile }
+            androidx.compose.foundation.Image(
+                androidx.compose.ui.res.painterResource(tile), null,
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier.size(104.dp).scale(logoScale.value).alpha(logoAlpha.value).clip(RoundedCornerShape(30.dp)),
+            )
             Spacer(Modifier.height(20.dp))
             Text(
                 "FinChirp", fontSize = 30.sp, fontWeight = FontWeight.Bold,

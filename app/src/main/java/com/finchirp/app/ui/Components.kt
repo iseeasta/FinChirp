@@ -77,13 +77,17 @@ fun NightBackground(modifier: Modifier = Modifier, fullHeight: Boolean = true) {
     }
     val k = if (s.scenery == Scenery.Rich) 1f else 0.55f
     val accent = MaterialTheme.colorScheme.primary
+    val sky = LocalPalette.current.sky
+    val ridge1 = androidx.compose.ui.graphics.lerp(sky, base, 0.55f)
+    val ridge2 = androidx.compose.ui.graphics.lerp(sky, base, 0.8f)
+    val toriiC = androidx.compose.ui.graphics.lerp(sky, accent, 0.35f)
     Canvas(modifier.background(base)) {
         val w = size.width
         val h = if (fullHeight) size.height else size.height.coerceAtMost(w * 1.1f)
         // sky wash
         drawRect(
             Brush.verticalGradient(
-                listOf(Color(0xFF1A1433).copy(alpha = 0.85f * k), base.copy(alpha = 0f)),
+                listOf(sky.copy(alpha = 0.85f * k), base.copy(alpha = 0f)),
                 startY = 0f, endY = h * 0.55f,
             ),
             size = Size(w, h),
@@ -102,7 +106,7 @@ fun NightBackground(modifier: Modifier = Modifier, fullHeight: Boolean = true) {
             w * 0.30f, mc,
         )
         drawCircle(Color(0xFFEDE6FF).copy(alpha = 0.92f * k), w * 0.058f, mc)
-        drawCircle(Color(0xFF1A1433).copy(alpha = 0.35f * k), w * 0.058f, mc + Offset(w * 0.02f, -w * 0.012f))
+        drawCircle(sky.copy(alpha = 0.35f * k), w * 0.058f, mc + Offset(w * 0.02f, -w * 0.012f))
         // mountains: two ridges
         fun ridge(top: Float, amp: Float, phase: Float, color: Color) {
             val p = Path()
@@ -117,12 +121,12 @@ fun NightBackground(modifier: Modifier = Modifier, fullHeight: Boolean = true) {
             p.lineTo(w, h); p.close()
             drawPath(p, color)
         }
-        ridge(h * 0.80f, h * 0.035f, 0.6f, Color(0xFF15122A).copy(alpha = 0.9f * k))
-        ridge(h * 0.86f, h * 0.03f, 2.1f, Color(0xFF0D0B1C).copy(alpha = 0.95f * k))
+        ridge(h * 0.80f, h * 0.035f, 0.6f, ridge1.copy(alpha = 0.9f * k))
+        ridge(h * 0.86f, h * 0.03f, 2.1f, ridge2.copy(alpha = 0.95f * k))
         // torii on the near ridge (Rich only)
         if (k > 0.8f) {
             val tx = w * 0.16f; val ty = h * 0.835f; val tw = w * 0.11f; val th = tw * 1.05f
-            val c = Color(0xFF3A2A5E).copy(alpha = 0.95f)
+            val c = toriiC.copy(alpha = 0.95f)
             drawRect(c, Offset(tx - tw * 0.40f, ty - th), Size(tw * 0.07f, th))
             drawRect(c, Offset(tx + tw * 0.33f, ty - th), Size(tw * 0.07f, th))
             drawRect(c, Offset(tx - tw * 0.55f, ty - th - tw * 0.05f), Size(tw * 1.10f, tw * 0.08f))
@@ -158,7 +162,7 @@ fun TabHeader(title: String, actions: @Composable () -> Unit = {}) {
     ) {
         Text(
             title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
-            color = if (LocalDark.current) NightAccent2 else MaterialTheme.colorScheme.onBackground,
+            color = if (LocalDark.current) LocalPalette.current.accent2 else MaterialTheme.colorScheme.onBackground,
             modifier = Modifier.weight(1f),
         )
         actions()

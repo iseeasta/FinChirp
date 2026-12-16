@@ -534,7 +534,7 @@ private fun MeTab(vm: MainViewModel) {
             }
             Spacer(Modifier.height(14.dp))
             GroupCard {
-                NavRow(Icons.Default.Palette, "Appearance", "${s.theme.name} · ${Accents.getOrNull(s.accent)?.name ?: ""}") { vm.openPage(Page.Appearance) }
+                NavRow(Icons.Default.Palette, "Appearance", "${s.theme.name} · ${Accents.getOrNull(s.accent)?.name ?: Palettes[s.palette.coerceIn(0, Palettes.lastIndex)].name}") { vm.openPage(Page.Appearance) }
                 RowDivider()
                 NavRow(Icons.Default.ChatBubble, "Chat", "Bubbles, time, ticks, Enter key") { vm.openPage(Page.ChatSettings) }
                 RowDivider()

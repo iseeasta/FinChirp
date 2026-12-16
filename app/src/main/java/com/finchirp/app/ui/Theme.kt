@@ -33,15 +33,32 @@ val Accents = listOf(
     Accent("Lime", Color(0xFF9BC53D)),
 )
 
-// Palette of the night theme.
-val NightBg = Color(0xFF090910)
-val NightSurface = Color(0xFF12121D)
-val NightSecondary = Color(0xFF191827)
-val NightElevated = Color(0xFF211E32)
-val NightAccent2 = Color(0xFFC4A7FF)
+// Text colours shared by every dark palette.
 val NightText = Color(0xFFF5F1FC)
 val NightTextDim = Color(0xFFA49CAF)
-val NightBorder = Color(0xFF302B3B)
+
+/**
+ * A colour theme. They follow the colourways of the app icons, so an icon and the app can match.
+ * Only the dark surfaces are tinted; light mode stays white with the theme's accent.
+ */
+class Palette(
+    val name: String,
+    val accent: Color, val accent2: Color,
+    val bg: Color, val surface: Color, val secondary: Color, val elevated: Color, val border: Color,
+    val sky: Color, val onAccent: Color = Color(0xFF14101F),
+)
+
+val Palettes = listOf(
+    Palette("Lavender", Color(0xFFA78BFA), Color(0xFFC4A7FF), Color(0xFF090910), Color(0xFF12121D), Color(0xFF191827), Color(0xFF211E32), Color(0xFF302B3B), Color(0xFF1A1433)),
+    Palette("Forest", Color(0xFF5BD08F), Color(0xFFA6F0C6), Color(0xFF07100B), Color(0xFF0E1913), Color(0xFF14231B), Color(0xFF1B2E24), Color(0xFF28402F), Color(0xFF0F2A1C)),
+    Palette("Rose", Color(0xFFF06FA6), Color(0xFFFFB3D1), Color(0xFF100810), Color(0xFF1B0F19), Color(0xFF251523), Color(0xFF301C2D), Color(0xFF4A2A44), Color(0xFF2E1328)),
+    Palette("Ocean", Color(0xFF5B9CFF), Color(0xFFA9C8FF), Color(0xFF070B14), Color(0xFF0E1524), Color(0xFF131D32), Color(0xFF1A2640), Color(0xFF26365A), Color(0xFF0F1E3F)),
+    Palette("Amber", Color(0xFFF2A65A), Color(0xFFFFD2A1), Color(0xFF0F0A07), Color(0xFF1A120D), Color(0xFF241912), Color(0xFF2F2118), Color(0xFF4A3626), Color(0xFF2E1C10)),
+    Palette("Teal", Color(0xFF2BC4C4), Color(0xFF8FF0F0), Color(0xFF060F11), Color(0xFF0D1A1D), Color(0xFF122529), Color(0xFF183338), Color(0xFF244A50), Color(0xFF0E2E35)),
+    Palette("Mono", Color(0xFFEDEDF2), Color(0xFFFFFFFF), Color(0xFF0A0A0C), Color(0xFF141417), Color(0xFF1B1B1F), Color(0xFF25252A), Color(0xFF36363D), Color(0xFF1E1E24)),
+)
+
+val LocalPalette = androidx.compose.runtime.staticCompositionLocalOf { Palettes[0] }
 
 /** 12 avatar backgrounds; the index (0..11) is what is stored on the server. */
 val AvatarColors = listOf(
@@ -73,24 +90,26 @@ fun FinChirpTheme(s: AppSettings, content: @Composable () -> Unit) {
         ThemeMode.Light -> false
         else -> true
     }
-    val accent = Accents[s.accent.coerceIn(0, Accents.lastIndex)].color
+    val pal = Palettes[s.palette.coerceIn(0, Palettes.lastIndex)]
+    val accent = if (s.accent in Accents.indices) Accents[s.accent].color else pal.accent
+    val onAccent = if (s.accent in Accents.indices) Color(0xFF14101F) else pal.onAccent
     val scheme = if (dark) {
         val black = s.theme == ThemeMode.Black
         darkColorScheme(
             primary = accent,
-            onPrimary = Color(0xFF14101F),
+            onPrimary = onAccent,
             primaryContainer = accent.copy(alpha = 0.20f),
             onPrimaryContainer = NightText,
-            secondary = NightAccent2,
-            background = if (black) Color.Black else NightBg,
+            secondary = pal.accent2,
+            background = if (black) Color.Black else pal.bg,
             onBackground = NightText,
-            surface = if (black) Color.Black else NightSurface,
+            surface = if (black) Color.Black else pal.surface,
             onSurface = NightText,
-            surfaceVariant = if (black) Color(0xFF111018) else NightSecondary,
+            surfaceVariant = if (black) Color(0xFF111018) else pal.secondary,
             onSurfaceVariant = NightTextDim,
-            surfaceContainerHigh = NightElevated,
-            outline = NightBorder,
-            outlineVariant = NightBorder,
+            surfaceContainerHigh = pal.elevated,
+            outline = pal.border,
+            outlineVariant = pal.border,
             error = Color(0xFFFF6B70),
         )
     } else {
@@ -115,6 +134,7 @@ fun FinChirpTheme(s: AppSettings, content: @Composable () -> Unit) {
         LocalDensity provides Density(base.density, base.fontScale * scale),
         LocalAppSettings provides s,
         LocalDark provides dark,
+        LocalPalette provides pal,
     ) {
         MaterialTheme(colorScheme = scheme, shapes = Shape, content = content)
     }
