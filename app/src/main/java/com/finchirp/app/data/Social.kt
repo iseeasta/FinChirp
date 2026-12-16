@@ -131,7 +131,7 @@ class SocialApi(private val repo: Repo) {
     }
 
     suspend fun deletePost(id: String) {
-        val img = runCatching { pg.rpc("delete_post", buildJsonObject { put("p_id", id) }).decodeAs<String?>() }.getOrNull()
+        val img = runCatching { pg.rpc("delete_post", buildJsonObject { put("p_id", id) }).decodeAsOrNull<String>() }.getOrNull()
         if (img != null) runCatching { repo.supabase.storage.from("posts").delete(img) }
     }
 
@@ -144,7 +144,7 @@ class SocialApi(private val repo: Repo) {
     }
 
     suspend fun deleteStory(id: String) {
-        val img = runCatching { pg.rpc("delete_story", buildJsonObject { put("p_id", id) }).decodeAs<String?>() }.getOrNull()
+        val img = runCatching { pg.rpc("delete_story", buildJsonObject { put("p_id", id) }).decodeAsOrNull<String>() }.getOrNull()
         if (img != null) runCatching { repo.supabase.storage.from("posts").delete(img) }
     }
 
