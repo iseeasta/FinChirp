@@ -499,9 +499,7 @@ fun AboutScreen(vm: MainViewModel) {
             }
         }
         Spacer(Modifier.height(12.dp))
-        ChipRow {
-            listOf("Features", "Coming soon", "Account").forEachIndexed { i, t -> FcChip(t, tab == i) { tab = i } }
-        }
+        ChipRow(listOf(0 to "Features", 1 to "Coming soon", 2 to "Account"), tab) { tab = it }
         Spacer(Modifier.height(12.dp))
         when (tab) {
             0 -> GroupCard {
