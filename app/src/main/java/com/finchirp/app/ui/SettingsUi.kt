@@ -75,6 +75,17 @@ private fun HourStepper(label: String, hour: Int, onChange: (Int) -> Unit) {
     }
 }
 
+@Composable
+private fun InfoRow(title: String, value: String, note: String?) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title, Modifier.weight(1f), fontWeight = FontWeight.Medium)
+            Text(value, color = MaterialTheme.colorScheme.primary)
+        }
+        if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
 // ───────────────────────── appearance ─────────────────────────
 
 @Composable

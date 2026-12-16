@@ -75,7 +75,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
 import com.finchirp.app.MainViewModel
 import com.finchirp.app.Page
 import com.finchirp.app.Stage
