@@ -644,6 +644,10 @@ private fun MeTab(vm: MainViewModel) {
                 if (me.role != "user") {
                     RowDivider()
                     NavRow(Icons.Default.AdminPanelSettings, "Staff & roles", "Admins and moderators") { vm.openPage(Page.Staff) }
+                    if (me.role == "admin") {
+                        RowDivider()
+                        NavRow(Icons.Default.Verified, "Badges and audit", "Verify accounts, mark bots, review history") { vm.openPage(Page.BadgeAdmin) }
+                    }
                 }
                 RowDivider()
                 NavRow(Icons.Default.Info, "About", "FinChirp, your account, honest limits") { vm.openPage(Page.About) }

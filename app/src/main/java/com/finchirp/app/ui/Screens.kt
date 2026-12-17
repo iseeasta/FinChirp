@@ -125,6 +125,7 @@ fun FinChirpApp(vm: MainViewModel) {
                     Page.ChatSettings -> ChatSettingsScreen(vm)
                     Page.Storage -> StorageScreen(vm)
                     Page.Staff -> StaffScreen(vm)
+                    Page.BadgeAdmin -> BadgeAdminScreen(vm)
                     Page.ChatWallpaper -> ChatWallpaperScreen(vm)
                     Page.Notifications -> NotificationsScreen(vm)
                     Page.Privacy -> PrivacyScreen(vm)
@@ -148,6 +149,7 @@ fun FinChirpApp(vm: MainViewModel) {
                     Page.Contacts -> ContactsScreen(vm)
                 }
             }
+            BadgeSheetHost(vm)
             SnackbarHost(
                 snack,
                 modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(16.dp),

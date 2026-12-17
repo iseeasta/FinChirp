@@ -58,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -517,6 +518,55 @@ fun ViewersScreen(vm: MainViewModel) {
 
 // ───────────────────────── posts ─────────────────────────
 
+/** Display name with the Verified tick and/or BOT pill. The BOT pill opens an info sheet. */
+@Composable
+fun NameWithBadges(
+    name: String, username: String, verified: Boolean, isBot: Boolean, vm: MainViewModel,
+    style: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.bodyLarge,
+    weight: FontWeight = FontWeight.SemiBold, color: Color = Color.Unspecified,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(name, style = style, fontWeight = weight, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        if (verified) {
+            Spacer(Modifier.width(4.dp))
+            Icon(Icons.Default.Verified, "Verified", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp).clickable { vm.showBadge(username) })
+        }
+        if (isBot) {
+            Spacer(Modifier.width(6.dp))
+            Text(
+                "BOT", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.clip(RoundedCornerShape(6.dp))
+                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(6.dp))
+                    .clickable { vm.showBadge(username) }.padding(horizontal = 5.dp, vertical = 1.dp),
+            )
+        }
+    }
+}
+
+@Composable
+fun BadgeSheetHost(vm: MainViewModel) {
+    val ui by vm.ui.collectAsStateWithLifecycle()
+    val b = ui.badgeSheet ?: return
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = { vm.hideBadge() },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { vm.hideBadge() }) { Text("Close") } },
+        title = { Text(if (b.isBot) "BOT account" else "Verified account") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (b.isBot) {
+                    Text("Official FinChirp bot account. This profile is operated by an automated account.")
+                    if (!b.botCategory.isNullOrBlank()) Text("Category: ${b.botCategory}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (!b.botDescription.isNullOrBlank()) Text(b.botDescription!!, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (b.verified) {
+                    Text("Verified by FinChirp." + if (!b.verifiedCategory.isNullOrBlank()) " Category: ${b.verifiedCategory}." else "")
+                }
+            }
+        },
+    )
+}
+
 @Composable
 fun PostCard(p: PostRow, vm: MainViewModel, detail: Boolean = false) {
     var menu by remember { mutableStateOf(false) }
@@ -527,7 +577,7 @@ fun PostCard(p: PostRow, vm: MainViewModel, detail: Boolean = false) {
                 Box(Modifier.clickable { vm.openProfile(p.username) }) { Avatar(p.emoji, p.color, 40.dp, circle = true) }
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f).clickable { vm.openProfile(p.username) }) {
-                    Text(p.displayName, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    NameWithBadges(p.displayName, p.username, p.verified, p.isBot, vm)
                     Text("@${p.username} · ${timeAgo(p.createdAt)}", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                 }
                 if (p.mine) Box {
@@ -604,7 +654,7 @@ fun PostScreen(vm: MainViewModel) {
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(c.displayName, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                            NameWithBadges(c.displayName, c.username, c.verified, c.isBot, vm, MaterialTheme.typography.bodyMedium)
                             Text("  ${timeAgo(c.createdAt)}", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                         }
                         Text(c.body)
@@ -662,7 +712,7 @@ fun ProfileScreen(vm: MainViewModel) {
                     BorderedAvatar(c.border, 96.dp) { Avatar(c.emoji, c.color, 96.dp, circle = true) }
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f).padding(bottom = 6.dp)) {
-                        Text(c.displayName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        NameWithBadges(c.displayName, c.username, c.verified, c.isBot, vm, MaterialTheme.typography.titleLarge, FontWeight.Bold)
                         Text("@${c.username}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }

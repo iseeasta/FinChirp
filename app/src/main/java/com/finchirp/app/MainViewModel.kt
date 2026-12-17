@@ -49,7 +49,7 @@ enum class Page {
     None, Chat, EditProfile, Blocked, Invite,
     Appearance, Notifications, Privacy, About, NewGroup, EditGroup, ChatInfo, NewPoll,
     ChatSettings, Storage, Staff, ChatWallpaper, Groups, Contacts,
-    Profile, FollowList, Create, Stories, Viewers, StoryCompose, StorySettings, Post,
+    Profile, FollowList, Create, Stories, Viewers, StoryCompose, StorySettings, Post, BadgeAdmin,
 }
 enum class ChatFilter { All, Unread, Groups, Direct }
 
@@ -91,6 +91,9 @@ data class UiState(
     val followKind: String = "followers",
     val feed: List<com.finchirp.app.data.PostRow> = emptyList(),
     val feedMode: Int = 0,
+    val badgeSheet: com.finchirp.app.data.BadgeInfo? = null,
+    val adminUser: com.finchirp.app.data.AdminUser? = null,
+    val audit: List<com.finchirp.app.data.AuditRow> = emptyList(),
     val postFrom: Page = Page.None,
     val openPost: com.finchirp.app.data.PostRow? = null,
     val comments: List<com.finchirp.app.data.CommentRow> = emptyList(),
@@ -354,7 +357,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 Page.ChatInfo, Page.NewPoll -> it.copy(page = Page.Chat)
                 Page.ChatWallpaper -> it.copy(page = Page.ChatInfo)
                 Page.EditGroup -> it.copy(page = Page.ChatInfo)
-                Page.Appearance, Page.Notifications, Page.Privacy, Page.About, Page.ChatSettings, Page.Storage, Page.Staff, Page.EditProfile, Page.Groups, Page.Contacts ->
+                Page.Appearance, Page.Notifications, Page.Privacy, Page.About, Page.ChatSettings, Page.Storage, Page.Staff, Page.BadgeAdmin, Page.EditProfile, Page.Groups, Page.Contacts ->
                     it.copy(page = Page.None)
                 Page.None -> it
                 else -> it.copy(page = Page.None, inviteCode = null)
@@ -744,6 +747,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         repo.blockUser(username)
         refreshChatsQuiet()
         _ui.update { it.copy(page = Page.None, card = null, info = "Blocked @$username") }
+    }
+
+    fun showBadge(username: String) = viewModelScope.launch {
+        runCatching { repo.social.badgeInfo(username) }.getOrNull()?.let { b -> _ui.update { it.copy(badgeSheet = b) } }
+    }
+    fun hideBadge() = _ui.update { it.copy(badgeSheet = null) }
+
+    fun adminLookup(q: String) = viewModelScope.launch {
+        val u = runCatching { repo.social.adminFind(q.trim()) }.getOrNull()
+        _ui.update { it.copy(adminUser = u, info = if (u == null) "No such user." else it.info) }
+        if (u != null) refreshAudit(u.username)
+    }
+    fun refreshAudit(target: String) = viewModelScope.launch {
+        runCatching { repo.social.adminAudit(target) }.onSuccess { l -> _ui.update { it.copy(audit = l) } }
+    }
+    private fun adminMsg(e: String?) = when (e) { null -> null; "reason_required" -> "Give a reason."; "not_allowed" -> "You are not an admin."; else -> "Failed ($e)." }
+    fun adminVerify(user: String, on: Boolean, category: String, reason: String) = viewModelScope.launch {
+        val e = runCatching { repo.social.adminSetVerified(user, on, category, reason) }.getOrElse { "network" }
+        if (e != null) fail(adminMsg(e)!!) else { say(if (on) "Verified @$user" else "Verification removed"); adminLookup(user) }
+    }
+    fun adminBot(user: String, on: Boolean, category: String, description: String, reason: String) = viewModelScope.launch {
+        val e = runCatching { repo.social.adminSetBot(user, on, category, description, reason) }.getOrElse { "network" }
+        if (e != null) fail(adminMsg(e)!!) else { say(if (on) "@$user is now a BOT account" else "BOT status removed"); adminLookup(user) }
     }
 
     private val feedModes = listOf("foryou", "following", "popular")

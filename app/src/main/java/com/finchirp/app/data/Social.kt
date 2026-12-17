@@ -29,6 +29,9 @@ data class ProfileCard(
     val following: Long = 0,
     @SerialName("i_follow") val iFollow: Boolean = false,
     @SerialName("is_me") val isMe: Boolean = false,
+    val verified: Boolean = false,
+    @SerialName("is_bot") val isBot: Boolean = false,
+    @SerialName("bot_category") val botCategory: String? = null,
 )
 
 @Serializable
@@ -55,6 +58,8 @@ data class PostRow(
     @SerialName("like_count") val likeCount: Int = 0,
     @SerialName("comment_count") val commentCount: Int = 0,
     @SerialName("liked_by_me") val likedByMe: Boolean = false,
+    val verified: Boolean = false,
+    @SerialName("is_bot") val isBot: Boolean = false,
 )
 
 @Serializable
@@ -68,6 +73,43 @@ data class CommentRow(
     val body: String,
     @SerialName("created_at") val createdAt: String,
     val mine: Boolean = false,
+    val verified: Boolean = false,
+    @SerialName("is_bot") val isBot: Boolean = false,
+)
+
+@Serializable
+data class BadgeInfo(
+    @SerialName("is_bot") val isBot: Boolean = false,
+    @SerialName("bot_category") val botCategory: String? = null,
+    @SerialName("bot_description") val botDescription: String? = null,
+    val verified: Boolean = false,
+    @SerialName("verified_category") val verifiedCategory: String? = null,
+)
+
+@Serializable
+data class AdminUser(
+    @SerialName("user_id") val userId: String,
+    val username: String,
+    @SerialName("display_name") val displayName: String,
+    val role: String,
+    @SerialName("created_at") val createdAt: String = "",
+    val verified: Boolean = false,
+    @SerialName("verified_category") val verifiedCategory: String? = null,
+    @SerialName("verified_until") val verifiedUntil: String? = null,
+    @SerialName("is_bot") val isBot: Boolean = false,
+    @SerialName("bot_category") val botCategory: String? = null,
+    @SerialName("bot_description") val botDescription: String? = null,
+)
+
+@Serializable
+data class AuditRow(
+    val id: Long,
+    @SerialName("actor_name") val actor: String? = null,
+    @SerialName("target_name") val target: String? = null,
+    val action: String,
+    val reason: String? = null,
+    val result: String = "ok",
+    @SerialName("created_at") val createdAt: String = "",
 )
 
 @Serializable
@@ -135,6 +177,29 @@ class SocialApi(private val repo: Repo) {
             if (beforeIso == null) put("p_before", JsonNull) else put("p_before", beforeIso)
             put("p_limit", limit)
         }).decodeList()
+
+    suspend fun badgeInfo(username: String): BadgeInfo? =
+        pg.rpc("badge_info", buildJsonObject { put("p_username", username) }).decodeList<BadgeInfo>().firstOrNull()
+
+    suspend fun adminFind(q: String): AdminUser? =
+        pg.rpc("admin_find_user", buildJsonObject { put("p_query", q) }).decodeList<AdminUser>().firstOrNull()
+
+    suspend fun adminSetVerified(user: String, on: Boolean, category: String, reason: String): String? {
+        val r = pg.rpc("admin_set_verified", buildJsonObject {
+            put("p_user", user); put("p_verified", on); put("p_category", category); put("p_reason", reason); put("p_until", JsonNull)
+        }).decodeAs<OpResult>()
+        return if (r.ok) null else (r.error ?: "failed")
+    }
+
+    suspend fun adminSetBot(user: String, on: Boolean, category: String, description: String, reason: String): String? {
+        val r = pg.rpc("admin_set_bot", buildJsonObject {
+            put("p_user", user); put("p_bot", on); put("p_category", category); put("p_description", description); put("p_reason", reason)
+        }).decodeAs<OpResult>()
+        return if (r.ok) null else (r.error ?: "failed")
+    }
+
+    suspend fun adminAudit(target: String): List<AuditRow> =
+        pg.rpc("admin_list_audit", buildJsonObject { put("p_target", target); put("p_limit", 60) }).decodeList()
 
     suspend fun post(id: String): PostRow? =
         pg.rpc("get_post", buildJsonObject { put("p_id", id) }).decodeList<PostRow>().firstOrNull()
