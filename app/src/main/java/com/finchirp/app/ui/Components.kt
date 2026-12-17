@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -75,7 +76,7 @@ fun NightBackground(modifier: Modifier = Modifier, fullHeight: Boolean = true) {
     val s = LocalAppSettings.current
     val dark = LocalDark.current
     val base = MaterialTheme.colorScheme.background
-    if (!dark || s.scenery == Scenery.Off) {
+    if (!dark || s.scenery == Scenery.Off || s.uiStyle != 0) {
         Box(modifier.background(base))
         return
     }
@@ -184,9 +185,10 @@ fun HeaderAction(icon: ImageVector, description: String, onClick: () -> Unit) {
 fun FcChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val bg by animateColorAsState(if (selected) scheme.primary.copy(alpha = 0.22f) else scheme.surfaceVariant, label = "chipBg")
+    val chipShape = if (LocalAppSettings.current.uiStyle == 0) RoundedCornerShape(50) else RoundedCornerShape(10.dp)
     Box(
-        Modifier.clip(RoundedCornerShape(50)).background(bg)
-            .border(1.dp, if (selected) scheme.primary else scheme.outline, RoundedCornerShape(50))
+        Modifier.clip(chipShape).background(bg)
+            .border(1.dp, if (selected) scheme.primary else scheme.outline, chipShape)
             .clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
         Text(
@@ -208,9 +210,12 @@ fun <T> ChipRow(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Un
 
 @Composable
 fun GroupCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val st = LocalAppSettings.current.uiStyle
+    val shape = RoundedCornerShape(when (st) { 0 -> 20.dp; 1 -> 14.dp; else -> 10.dp })
     Column(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), RoundedCornerShape(20.dp)),
+        modifier.fillMaxWidth().clip(shape)
+            .background(if (st == 2) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surfaceVariant)
+            .then(if (st == 2) Modifier else Modifier.border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = if (st == 0) 0.6f else 0.45f), shape)),
         content = content,
     )
 }
@@ -371,6 +376,10 @@ fun FcBottomBar(
 ) {
     val scheme = MaterialTheme.colorScheme
     val dark = LocalDark.current
+    if (LocalAppSettings.current.uiStyle != 0) {
+        DockedBar(items, selected, showLabels, onSelect, onPlus, modifier, inset)
+        return
+    }
     val corner = if (style == 4 || style == 3) 28.dp else 32.dp
     val shape = RoundedCornerShape(corner)
     val barH = if (showLabels) 66.dp else 56.dp
@@ -380,8 +389,8 @@ fun FcBottomBar(
         7 -> Brush.verticalGradient(listOf(scheme.primary.copy(alpha = 0.18f), scheme.surface.copy(alpha = 0.92f)))
         else -> Brush.verticalGradient(
             listOf(
-                (if (dark) Color(0xFF2A2640) else Color.White).copy(alpha = if (dark) 0.78f else 0.85f),
-                (if (dark) Color(0xFF14121F) else Color(0xFFF1EEF8)).copy(alpha = if (dark) 0.86f else 0.9f),
+                androidx.compose.ui.graphics.lerp(scheme.surfaceVariant, scheme.primary, 0.08f).copy(alpha = 0.9f),
+                scheme.surface.copy(alpha = 0.94f),
             )
         )
     }
@@ -554,6 +563,83 @@ fun LockScreen(message: String?, onUnlock: () -> Unit) {
             ) { Icon(Icons.Default.Fingerprint, "Unlock", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(44.dp)) }
             Spacer(Modifier.height(12.dp))
             Text("Tap to unlock", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+
+/** Flat bar attached to the bottom edge, used by the Professional and Minimal interfaces. */
+@Composable
+private fun DockedBar(
+    items: List<NavItem>, selected: Int, showLabels: Boolean,
+    onSelect: (Int) -> Unit, onPlus: () -> Unit, modifier: Modifier, inset: Boolean,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val minimal = LocalAppSettings.current.uiStyle == 2
+    Column(modifier.fillMaxWidth().background(scheme.surface)) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(scheme.outline.copy(alpha = 0.4f)))
+        Row(
+            Modifier.fillMaxWidth().then(if (inset) Modifier.navigationBarsPadding() else Modifier).height(if (showLabels && !minimal) 64.dp else 56.dp).padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            items.forEachIndexed { i, it ->
+                if (i == 2) Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(scheme.primary).clickable(onClick = onPlus),
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(Icons.Default.Add, "New post", tint = scheme.onPrimary) }
+                }
+                val sel = i == selected
+                Column(
+                    Modifier.weight(1f).clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) { onSelect(i) }.padding(vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    androidx.compose.material3.BadgedBox(badge = {
+                        if (it.badge > 0) androidx.compose.material3.Badge { Text("${it.badge}") }
+                        else if (it.dot) androidx.compose.material3.Badge()
+                    }) { Icon(it.icon, it.label, tint = if (sel) scheme.primary else scheme.onSurfaceVariant) }
+                    if (showLabels && !minimal) Text(
+                        it.label, style = MaterialTheme.typography.labelSmall,
+                        color = if (sel) scheme.primary else scheme.onSurfaceVariant,
+                        fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                    )
+                }
+            }
+        }
+    }
+}
+
+// ───── popup menus ─────
+
+/** Themed popup menu: rounded, bordered, follows the colour theme. */
+@Composable
+fun FcMenu(expanded: Boolean, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    androidx.compose.material3.DropdownMenu(
+        expanded = expanded, onDismissRequest = onDismiss,
+        modifier = Modifier.widthIn(min = 230.dp),
+        shape = RoundedCornerShape(20.dp),
+        containerColor = scheme.surfaceContainerHigh,
+        tonalElevation = 0.dp, shadowElevation = 14.dp,
+        border = androidx.compose.foundation.BorderStroke(1.dp, scheme.outline.copy(alpha = 0.55f)),
+    ) { Column(Modifier.padding(vertical = 4.dp), content = content) }
+}
+
+@Composable
+fun FcMenuItem(icon: ImageVector, title: String, subtitle: String? = null, danger: Boolean = false, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val tint = if (danger) scheme.error else scheme.primary
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(tint.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = tint, modifier = Modifier.size(19.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column {
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = if (danger) scheme.error else scheme.onSurface)
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
         }
     }
 }

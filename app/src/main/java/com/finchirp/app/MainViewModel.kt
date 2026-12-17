@@ -49,7 +49,7 @@ enum class Page {
     None, Chat, EditProfile, Blocked, Invite,
     Appearance, Notifications, Privacy, About, NewGroup, EditGroup, ChatInfo, NewPoll,
     ChatSettings, Storage, Staff, ChatWallpaper, Groups, Contacts,
-    Profile, FollowList, Create, Stories, Viewers,
+    Profile, FollowList, Create, Stories, Viewers, StoryCompose, StorySettings,
 }
 enum class ChatFilter { All, Unread, Groups, Direct }
 
@@ -95,6 +95,7 @@ data class UiState(
     val viewers: List<com.finchirp.app.data.ViewerRow> = emptyList(),
     val presence: Map<String, com.finchirp.app.data.PresenceRow> = emptyMap(),
     val createStory: Boolean = false,
+    val storyDraft: ByteArray? = null,
 )
 
 private val USERNAME = Regex("^[a-z0-9_]{3,20}$")
@@ -340,6 +341,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 Page.Blocked -> it.copy(page = Page.Privacy)
                 Page.FollowList -> it.copy(page = Page.Profile)
                 Page.Viewers -> it.copy(page = Page.Stories)
+                Page.StoryCompose -> it.copy(page = Page.None, storyDraft = null)
                 Page.Stories -> it.copy(page = it.prevPage, storyOf = null)
                 Page.Profile -> it.copy(page = it.prevPage, card = null)
                 Page.ChatInfo, Page.NewPoll -> it.copy(page = Page.Chat)
@@ -746,8 +748,34 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         } catch (e: RestException) {
             return@launchBusy fail(if ((e.message ?: "").contains("slow down")) "You're posting too fast. Try again in a bit." else "The server refused that.")
         }
-        _ui.update { it.copy(page = Page.None, info = if (story) "Story added. It disappears in 24 hours." else "Posted") }
+        _ui.update { it.copy(page = Page.None, storyDraft = null, info = if (story) "Story added. It disappears in 24 hours." else "Posted") }
         if (story) refreshStories() else refreshFeed()
+    }
+
+    fun stageStory(jpeg: ByteArray) = _ui.update { it.copy(page = Page.StoryCompose, storyDraft = jpeg, error = null, prevPage = Page.None) }
+
+    /** Reply or reaction to a story goes into the direct chat with its author. False if there is no such chat yet. */
+    fun replyToStory(username: String, text: String): Boolean {
+        val room = chats.value.firstOrNull { !it.chat.isGroup && it.chat.partnerUsername == username }?.chat?.roomId ?: return false
+        viewModelScope.launch { repo.enqueue(room, text.trim().take(2000), "text"); syncIfPossible() }
+        return true
+    }
+
+    fun hasChatWith(username: String) = chats.value.any { !it.chat.isGroup && it.chat.partnerUsername == username }
+
+    suspend fun isFriend(username: String): Boolean =
+        hasChatWith(username) || runCatching { repo.social.card(username)?.iFollow }.getOrNull() == true
+
+    fun followFromStory(username: String) = viewModelScope.launch {
+        runCatching { repo.social.follow(username) }
+        refreshStories()
+    }
+
+    fun deleteMyStories() = launchBusy {
+        val mine = _ui.value.stories.filter { it.mine }
+        mine.forEach { runCatching { repo.social.deleteStory(it.id) } }
+        refreshStories()
+        _ui.update { it.copy(info = if (mine.isEmpty()) "You have no active stories." else "Deleted ${mine.size} ${if (mine.size == 1) "story" else "stories"}.") }
     }
 
     fun deletePost(id: String) = viewModelScope.launch {
@@ -756,7 +784,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openStories(username: String) {
-        _ui.update { it.copy(prevPage = it.page, page = Page.Stories, storyOf = username) }
+        _ui.update { it.copy(prevPage = if (it.page == Page.Stories) it.prevPage else it.page, page = Page.Stories, storyOf = username) }
     }
 
     fun storySeen(id: String) = viewModelScope.launch {

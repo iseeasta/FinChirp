@@ -1,6 +1,10 @@
 package com.finchirp.app.ui
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,7 +26,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -102,54 +105,43 @@ fun joinedLabel(iso: String): String = runCatching {
 
 // ───────────────────────── stories strip ─────────────────────────
 
-/** Stories glide in a row above the chat list. The chevron folds the strip away. */
+/** Stories glide in a row above the chat list. "Your story" opens the gallery / camera sheet. */
 @Composable
 fun StoriesStrip(vm: MainViewModel) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     if (!settings.showStories) return
-    var open by rememberSaveable { mutableStateOf(true) }
+    var sheet by remember { mutableStateOf(false) }
     val byAuthor = ui.stories.groupBy { it.username }
     val mine = byAuthor[ui.me?.username]
     val others = byAuthor.filterKeys { it != ui.me?.username }.values
         .sortedWith(compareBy({ g -> g.all { it.seen } }, { g -> -isoMillis(g.last().createdAt) }))
-    Column(Modifier.fillMaxWidth().animateContentSize()) {
-        Row(
-            Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 20.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Stories", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-            Icon(
-                if (open) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                if (open) "Hide stories" else "Show stories", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp),
-            )
+    LazyRow(
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        item(key = "me") {
+            val me = ui.me
+            StoryBubble(
+                label = "Your story", emoji = me?.emoji, color = me?.color ?: 0, seen = false, hasStory = mine != null, add = true,
+                onAdd = { sheet = true },
+            ) { if (mine != null) vm.openStories(me!!.username) else sheet = true }
         }
-        if (open) {
-            LazyRow(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                item(key = "me") {
-                    val me = ui.me
-                    StoryBubble(
-                        label = "Your story", emoji = me?.emoji, color = me?.color ?: 0, seen = false,
-                        hasStory = mine != null, add = mine == null,
-                    ) { if (mine != null) vm.openStories(me!!.username) else vm.openCreate(true) }
-                }
-                items(others.toList(), key = { it.first().username }) { g ->
-                    val a = g.first()
-                    StoryBubble(a.displayName.substringBefore(' '), a.emoji, a.color, seen = g.all { it.seen }, hasStory = true, add = false) { vm.openStories(a.username) }
-                }
-            }
-            Spacer(Modifier.height(6.dp))
+        items(others.toList(), key = { it.first().username }) { g ->
+            val a = g.first()
+            StoryBubble(a.displayName.substringBefore(' '), a.emoji, a.color, seen = g.all { it.seen }, hasStory = true, add = false, onAdd = {}) { vm.openStories(a.username) }
         }
     }
+    if (sheet) StoryAddSheet(vm) { sheet = false }
 }
 
 @Composable
-private fun StoryBubble(label: String, emoji: String?, color: Int, seen: Boolean, hasStory: Boolean, add: Boolean, onClick: () -> Unit) {
+private fun StoryBubble(label: String, emoji: String?, color: Int, seen: Boolean, hasStory: Boolean, add: Boolean, onAdd: () -> Unit, onClick: () -> Unit) {
     val primary = MaterialTheme.colorScheme.primary
-    Column(Modifier.width(66.dp).clickable(onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.width(66.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(contentAlignment = Alignment.BottomEnd) {
             Box(
-                Modifier.size(62.dp).clip(CircleShape)
+                Modifier.size(62.dp).clip(CircleShape).clickable(onClick = onClick)
                     .then(
                         if (hasStory && !seen) Modifier.border(2.5.dp, Brush.sweepGradient(listOf(primary, LocalPalette.current.accent2, primary)), CircleShape)
                         else Modifier.border(1.5.dp, MaterialTheme.colorScheme.outline, CircleShape)
@@ -158,52 +150,224 @@ private fun StoryBubble(label: String, emoji: String?, color: Int, seen: Boolean
                 contentAlignment = Alignment.Center,
             ) { Avatar(emoji, color, 52.dp, circle = true) }
             if (add) Box(
-                Modifier.size(20.dp).clip(CircleShape).background(primary).border(2.dp, MaterialTheme.colorScheme.background, CircleShape),
+                Modifier.size(22.dp).clip(CircleShape).background(primary).border(2.dp, MaterialTheme.colorScheme.background, CircleShape).clickable(onClick = onAdd),
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Default.Add, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(14.dp)) }
+            ) { Icon(Icons.Default.Add, "Add to story", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(15.dp)) }
         }
         Spacer(Modifier.height(4.dp))
         Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
+/** Slides up from the bottom: pick from the gallery, take a photo right away, or open story settings. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun StoryAddSheet(vm: MainViewModel, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    fun stage(uri: android.net.Uri) {
+        val r = prepareJpeg(ctx, uri, 1080, 9f / 16f)
+        if (r == null) vm.say("Couldn't read that image.") else { onClose(); vm.stageStory(r.first) }
+    }
+    val pick = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
+    ) { uri -> if (uri != null) stage(uri) }
+    val shot = remember {
+        java.io.File(ctx.cacheDir, "shots").apply { mkdirs() }.let { java.io.File(it, "story.jpg") }
+    }
+    val shotUri = remember { androidx.core.content.FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", shot) }
+    val cam = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.TakePicture()
+    ) { ok -> if (ok) stage(shotUri) }
+
+    androidx.compose.material3.ModalBottomSheet(
+        onDismissRequest = onClose,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+    ) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 16.dp)) {
+            Text("Create story", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.CenterHorizontally))
+            Text("Share a moment. It disappears after 24 hours.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterHorizontally))
+            Spacer(Modifier.height(18.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                SheetTile(Icons.Default.PhotoLibrary, "From gallery", "Choose a photo", Modifier.weight(1f)) {
+                    pick.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }
+                SheetTile(Icons.Default.PhotoCamera, "Take photo", "Capture right away", Modifier.weight(1f)) { cam.launch(shotUri) }
+            }
+            Spacer(Modifier.height(14.dp))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)))
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { onClose(); vm.openPage(Page.StorySettings) }.padding(vertical = 14.dp, horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Default.Tune, null, tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(14.dp))
+                Text("Story settings", modifier = Modifier.weight(1f))
+                Icon(Icons.Default.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SheetTile(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, sub: String, modifier: Modifier, onClick: () -> Unit) {
+    Column(
+        modifier.clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
+            .clickable(onClick = onClick).padding(vertical = 20.dp, horizontal = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(26.dp))
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(title, fontWeight = FontWeight.SemiBold)
+        Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+// ───────────────────────── compose a story ─────────────────────────
+
+@Composable
+fun StoryComposeScreen(vm: MainViewModel) {
+    val ui by vm.ui.collectAsStateWithLifecycle()
+    val bytes = ui.storyDraft
+    if (bytes == null) { LaunchedEffect(Unit) { vm.back() }; return }
+    val bmp = remember(bytes) { android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }
+    var caption by rememberSaveable { mutableStateOf("") }
+    Box(Modifier.fillMaxSize().background(Color.Black).imePadding()) {
+        if (bmp != null) Image(bmp, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { vm.back() }) { Icon(Icons.Default.Close, "Discard", tint = Color.White) }
+        }
+        Column(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f))))
+                .navigationBarsPadding().padding(16.dp),
+        ) {
+            androidx.compose.material3.TextField(
+                value = caption, onValueChange = { caption = it.take(200) },
+                placeholder = { Text("Add a caption…") }, singleLine = false, maxLines = 3,
+                shape = RoundedCornerShape(24.dp),
+                colors = androidx.compose.material3.TextFieldDefaults.colors(
+                    focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+                    focusedContainerColor = Color.White.copy(alpha = 0.16f), unfocusedContainerColor = Color.White.copy(alpha = 0.16f),
+                    focusedTextColor = Color.White, unfocusedTextColor = Color.White,
+                    focusedPlaceholderColor = Color.White.copy(alpha = 0.6f), unfocusedPlaceholderColor = Color.White.copy(alpha = 0.6f),
+                    cursorColor = Color.White,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            ui.error?.let { Text(it, color = Color(0xFFFF8A80), modifier = Modifier.padding(top = 6.dp)) }
+            Spacer(Modifier.height(12.dp))
+            Button(
+                onClick = { vm.publish(true, caption, bytes, 0) }, enabled = !ui.busy,
+                shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth().height(52.dp),
+            ) { Icon(Icons.Default.Send, null); Spacer(Modifier.width(8.dp)); Text(if (ui.busy) "Sharing…" else "Share to your story") }
+        }
+    }
+}
+
+@Composable
+fun StorySettingsScreen(vm: MainViewModel) {
+    val ui by vm.ui.collectAsStateWithLifecycle()
+    val s by vm.settings.collectAsStateWithLifecycle()
+    var confirm by remember { mutableStateOf(false) }
+    SettingsPage("Story settings", onBack = { vm.back() }) {
+        SubHeading("Viewing")
+        GroupCard {
+            SwitchRow("Show stories in chat list", "Off = only your chats, no row above them.", s.showStories, Icons.Default.ViewCarousel) { v -> vm.updateSettings { it.copy(showStories = v) } }
+            RowDivider()
+            SwitchRow(
+                "Story views", "Off = you can't see who watched yours, and they can't see you watched theirs.",
+                ui.me?.showStoryViews ?: true, Icons.Default.Visibility,
+            ) { v -> vm.setPresenceSettings(storyViews = v) }
+        }
+        SubHeading("Your stories")
+        GroupCard {
+            InfoRow("Who can see them", "Followers and people you chat with", null)
+            RowDivider()
+            InfoRow("How long they last", "24 hours", null)
+            RowDivider()
+            NavRow(Icons.Default.Block, "Blocked people", "Blocked people never see your stories") { vm.openPage(Page.Blocked) }
+            RowDivider()
+            NavRow(Icons.Default.DeleteSweep, "Delete my active stories", "Removes them right now", danger = true) { confirm = true }
+        }
+    }
+    if (confirm) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { confirm = false },
+        title = { Text("Delete your stories?") },
+        text = { Text("All your active stories are removed immediately.") },
+        confirmButton = { TextButton(onClick = { confirm = false; vm.deleteMyStories() }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
+    )
+}
+
 // ───────────────────────── story viewer ─────────────────────────
+
+private val ReactionEmojis = listOf("❤️", "😂", "😮", "😢", "👏", "🔥")
 
 @Composable
 fun StoryViewerScreen(vm: MainViewModel) {
     val ui by vm.ui.collectAsStateWithLifecycle()
+    val chats by vm.chats.collectAsStateWithLifecycle()
     val who = ui.storyOf ?: return
     val list = ui.stories.filter { it.username == who }
     if (list.isEmpty()) { LaunchedEffect(Unit) { vm.back() }; return }
-    var index by remember(who) { mutableStateOf(list.indexOfFirst { !it.seen }.coerceAtLeast(0).let { if (list.first().mine) 0 else it }) }
-    if (index >= list.size) { LaunchedEffect(Unit) { vm.back() }; return }
+    val mine = list.first().mine
+    var index by remember(who) { mutableStateOf(if (mine) 0 else list.indexOfFirst { !it.seen }.coerceAtLeast(0)) }
+    var ended by remember(who) { mutableStateOf(false) }
+    if (ended) { StoryEndCard(vm, who, list.first(), onReplay = { index = 0; ended = false }); return }
+    if (index >= list.size) index = list.size - 1
     val s = list[index]
-    var paused by remember { mutableStateOf(false) }
+    fun next() { if (index < list.size - 1) index += 1 else if (mine) vm.back() else ended = true }
+    fun prev() { if (index > 0) index -= 1 }
+
+    var holding by remember { mutableStateOf(false) }
+    var focused by remember { mutableStateOf(false) }
+    var reactions by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    var reply by remember(s.id) { mutableStateOf("") }
+    var note by remember { mutableStateOf<String?>(null) }
+    val paused = holding || focused || reactions || menu
     val progress = remember(s.id) { androidx.compose.animation.core.Animatable(0f) }
+    val ctx = LocalContext.current
+    val hasChat = chats.any { !it.chat.isGroup && it.chat.partnerUsername == who }
+
     LaunchedEffect(s.id) { vm.storySeen(s.id) }
+    LaunchedEffect(note) { if (note != null) { kotlinx.coroutines.delay(1600); note = null } }
     LaunchedEffect(s.id, paused) {
         if (paused) { progress.stop(); return@LaunchedEffect }
         progress.animateTo(1f, androidx.compose.animation.core.tween(((1f - progress.value) * 5500).toInt(), easing = androidx.compose.animation.core.LinearEasing))
-        if (index < list.size - 1) index += 1 else vm.back()
+        next()
     }
+
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         if (s.image != null) {
             AsyncImage(postImageUrl(s.image), null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
             if (s.body.isNotBlank()) Text(
                 s.body, color = Color.White, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center,
-                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.45f)).padding(20.dp).navigationBarsPadding().padding(bottom = 40.dp),
+                modifier = Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = 0.5f), RoundedCornerShape(14.dp)).padding(horizontal = 16.dp, vertical = 10.dp),
             )
         } else {
             Box(Modifier.fillMaxSize().background(Brush.linearGradient(StoryBackgrounds[s.bg.coerceIn(0, 7)])), contentAlignment = Alignment.Center) {
                 Text(s.body, color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.padding(32.dp))
             }
         }
-        // tap left / right
-        Row(Modifier.fillMaxSize()) {
-            Box(Modifier.weight(1f).fillMaxSize().clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) { if (index > 0) index -= 1 })
-            Box(Modifier.weight(2f).fillMaxSize().clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) { if (index < list.size - 1) index += 1 else vm.back() })
-        }
-        Column(Modifier.fillMaxWidth().statusBarsPadding().padding(12.dp)) {
+        // tap: left third = back, rest = next. Press and hold pauses.
+        Box(
+            Modifier.fillMaxSize().pointerInput(s.id) {
+                detectTapGestures(
+                    onPress = { holding = true; tryAwaitRelease(); holding = false },
+                    onTap = { off -> if (off.x < size.width / 3f) prev() else next() },
+                )
+            }
+        )
+        // top: progress, who, menu, close
+        Column(
+            Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent)))
+                .statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
+        ) {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 list.forEachIndexed { i, _ ->
                     Box(Modifier.weight(1f).height(3.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.3f))) {
@@ -211,27 +375,117 @@ fun StoryViewerScreen(vm: MainViewModel) {
                     }
                 }
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Avatar(s.emoji, s.color, 36.dp, circle = true)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(if (s.mine) "Your story" else s.displayName, color = Color.White, fontWeight = FontWeight.SemiBold)
-                    Text(timeAgo(s.createdAt), color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.labelSmall)
+                    Text(if (s.mine) "Your story" else s.displayName, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(timeAgo(s.createdAt), color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.labelSmall)
+                }
+                if (mine) Box {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More", tint = Color.White) }
+                    FcMenu(expanded = menu, onDismiss = { menu = false }) {
+                        if (ui.me?.showStoryViews != false) FcMenuItem(Icons.Default.Visibility, "Who watched", "People who viewed this story") { menu = false; vm.openViewers(s.id) }
+                        FcMenuItem(Icons.Default.Delete, "Delete story", danger = true) { menu = false; vm.deleteStory(s.id) }
+                    }
                 }
                 IconButton(onClick = { vm.back() }) { Icon(Icons.Default.Close, "Close", tint = Color.White) }
             }
         }
-        if (s.mine) Row(
-            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        // bottom: reply, like, share (only on other people's stories)
+        if (!mine) Column(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.6f))))
+                .navigationBarsPadding().imePadding().padding(12.dp),
         ) {
-            val me = ui.me
-            if (me?.showStoryViews != false) OutlinedButton(onClick = { vm.openViewers(s.id) }) {
-                Icon(Icons.Default.Visibility, null, tint = Color.White); Spacer(Modifier.width(6.dp)); Text("Viewers", color = Color.White)
+            if (reactions) Row(
+                Modifier.align(Alignment.CenterHorizontally).clip(RoundedCornerShape(28.dp)).background(Color.Black.copy(alpha = 0.7f)).padding(horizontal = 10.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                ReactionEmojis.forEach { e ->
+                    Text(e, fontSize = androidx.compose.ui.unit.TextUnit(26f, androidx.compose.ui.unit.TextUnitType.Sp), modifier = Modifier.clip(CircleShape).clickable {
+                        reactions = false
+                        note = if (vm.replyToStory(who, "$e Reacted to your story")) "Sent $e" else "Request a chat first"
+                    }.padding(8.dp))
+                }
             }
-            OutlinedButton(onClick = { vm.deleteStory(s.id) }) {
-                Icon(Icons.Default.Delete, null, tint = Color.White); Spacer(Modifier.width(6.dp)); Text("Delete", color = Color.White)
+            if (reactions) Spacer(Modifier.height(8.dp))
+            note?.let { Text(it, color = Color.White, modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 6.dp), style = MaterialTheme.typography.labelLarge) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (hasChat) {
+                    androidx.compose.material3.TextField(
+                        value = reply, onValueChange = { reply = it.take(500) },
+                        placeholder = { Text("Send a message…") }, singleLine = true, shape = RoundedCornerShape(26.dp),
+                        colors = androidx.compose.material3.TextFieldDefaults.colors(
+                            focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+                            focusedContainerColor = Color.White.copy(alpha = 0.16f), unfocusedContainerColor = Color.White.copy(alpha = 0.16f),
+                            focusedTextColor = Color.White, unfocusedTextColor = Color.White,
+                            focusedPlaceholderColor = Color.White.copy(alpha = 0.65f), unfocusedPlaceholderColor = Color.White.copy(alpha = 0.65f),
+                            cursorColor = Color.White,
+                        ),
+                        modifier = Modifier.weight(1f).onFocusChanged { focused = it.isFocused },
+                    )
+                } else {
+                    OutlinedButton(
+                        onClick = { vm.messageFromProfile(who) },
+                        modifier = Modifier.weight(1f), shape = RoundedCornerShape(26.dp),
+                    ) { Text("Request a chat to reply", color = Color.White) }
+                }
+                IconButton(onClick = { reactions = !reactions }, enabled = hasChat) {
+                    Icon(Icons.Default.FavoriteBorder, "React", tint = Color.White.copy(alpha = if (hasChat) 1f else 0.4f))
+                }
+                IconButton(onClick = {
+                    val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                        type = "text/plain"; putExtra(android.content.Intent.EXTRA_TEXT, "Find @$who on FinChirp, a simple private chat app.")
+                    }
+                    ctx.startActivity(android.content.Intent.createChooser(send, "Share with").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                }) { Icon(Icons.Default.Share, "Share", tint = Color.White) }
+                if (reply.isNotBlank()) IconButton(onClick = {
+                    if (vm.replyToStory(who, "↩ Replied to your story: ${reply.trim()}")) { note = "Sent"; reply = "" }
+                }) { Icon(Icons.Default.Send, "Send", tint = MaterialTheme.colorScheme.primary) }
+            }
+        }
+    }
+}
+
+/** After the last story: offer Follow if you aren't friends yet, plus the other stories to jump to. */
+@Composable
+private fun StoryEndCard(vm: MainViewModel, who: String, first: StoryRow, onReplay: () -> Unit) {
+    val ui by vm.ui.collectAsStateWithLifecycle()
+    var friend by remember(who) { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(who) { friend = vm.isFriend(who) }
+    val others = ui.stories.filter { it.username != who && !it.mine }.groupBy { it.username }.values
+        .sortedWith(compareBy({ g -> g.all { it.seen } }, { g -> -isoMillis(g.last().createdAt) }))
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(MaterialTheme.colorScheme.surfaceContainerHigh, Color.Black)))) {
+        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(8.dp), horizontalArrangement = Arrangement.End) {
+            IconButton(onClick = { vm.back() }) { Icon(Icons.Default.Close, "Close", tint = Color.White) }
+        }
+        Column(Modifier.align(Alignment.Center).padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Avatar(first.emoji, first.color, 96.dp, circle = true)
+            Spacer(Modifier.height(14.dp))
+            Text("That's all from ${first.displayName}", color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+            Text("@$who", color = Color.White.copy(alpha = 0.7f))
+            Spacer(Modifier.height(20.dp))
+            if (friend == false) Button(onClick = { vm.followFromStory(who); friend = true }, shape = RoundedCornerShape(20.dp)) {
+                Icon(Icons.Default.PersonAdd, null); Spacer(Modifier.width(8.dp)); Text("Follow")
+            }
+            TextButton(onClick = onReplay) { Text("Watch again", color = Color.White) }
+        }
+        if (others.isNotEmpty()) Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(bottom = 24.dp)) {
+            Text("More stories", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 20.dp, bottom = 8.dp))
+            LazyRow(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                items(others, key = { it.first().username }) { g ->
+                    val a = g.first()
+                    Column(Modifier.width(66.dp).clickable { vm.openStories(a.username) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(
+                            Modifier.size(62.dp).clip(CircleShape)
+                                .border(2.5.dp, if (g.all { it.seen }) Color.White.copy(alpha = 0.35f) else MaterialTheme.colorScheme.primary, CircleShape).padding(4.dp),
+                            contentAlignment = Alignment.Center,
+                        ) { Avatar(a.emoji, a.color, 52.dp, circle = true) }
+                        Text(a.displayName.substringBefore(' '), color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
             }
         }
     }
@@ -275,8 +529,8 @@ fun PostCard(p: PostRow, vm: MainViewModel) {
                 }
                 if (p.mine) Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(text = { Text("Delete post", color = MaterialTheme.colorScheme.error) }, onClick = { menu = false; vm.deletePost(p.id) })
+                    FcMenu(expanded = menu, onDismiss = { menu = false }) {
+                        FcMenuItem(Icons.Default.Delete, "Delete post", danger = true) { menu = false; vm.deletePost(p.id) }
                     }
                 }
             }
@@ -307,8 +561,8 @@ fun ProfileScreen(vm: MainViewModel) {
                 Text("Profile", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(start = 12.dp))
                 if (c != null && !c.isMe) Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(text = { Text("Block @${c.username}", color = MaterialTheme.colorScheme.error) }, onClick = { menu = false; vm.blockFromProfile(c.username) })
+                    FcMenu(expanded = menu, onDismiss = { menu = false }) {
+                        FcMenuItem(Icons.Default.Block, "Block @${c.username}", "They can't message or follow you", danger = true) { menu = false; vm.blockFromProfile(c.username) }
                     }
                 }
             }
@@ -457,55 +711,26 @@ fun FollowListScreen(vm: MainViewModel) {
     }
 }
 
-// ───────────────────────── create post / story ─────────────────────────
+// ───────────────────────── create post ─────────────────────────
 
 @Composable
 fun CreateScreen(vm: MainViewModel) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
-    var story by rememberSaveable { mutableStateOf(ui.createStory) }
     var text by rememberSaveable { mutableStateOf("") }
-    var bg by rememberSaveable { mutableStateOf(0) }
     var photo by remember { mutableStateOf<Pair<ByteArray, android.graphics.Bitmap>?>(null) }
     val pick = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
-    ) { uri -> if (uri != null) prepareJpeg(ctx, uri, 1080, if (story) 9f / 16f else 4f / 3f)?.let { photo = it } ?: vm.say("Couldn't read that image.") }
-    val max = if (story) 200 else 500
+    ) { uri -> if (uri != null) prepareJpeg(ctx, uri, 1080, 4f / 3f)?.let { photo = it } ?: vm.say("Couldn't read that image.") }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).imePadding()) {
-        ScreenHeader(if (story) "New story" else "New post", onBack = { vm.back() })
+        ScreenHeader("New post", onBack = { vm.back() })
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
-            ChipRow(listOf(false to "Post", true to "Story"), story) { story = it; photo = null }
-            Spacer(Modifier.height(14.dp))
-            if (story && photo == null) {
-                Box(
-                    Modifier.fillMaxWidth().height(260.dp).clip(RoundedCornerShape(24.dp)).background(Brush.linearGradient(StoryBackgrounds[bg])),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    androidx.compose.foundation.text.BasicTextField(
-                        value = text, onValueChange = { text = it.take(max) },
-                        textStyle = MaterialTheme.typography.headlineSmall.copy(color = Color.White, textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold),
-                        cursorBrush = androidx.compose.ui.graphics.SolidColor(Color.White),
-                        modifier = Modifier.padding(24.dp),
-                        decorationBox = { inner -> if (text.isEmpty()) Text("Type your story", color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.headlineSmall); inner() },
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StoryBackgrounds.forEachIndexed { i, g ->
-                        Box(
-                            Modifier.size(34.dp).clip(CircleShape).background(Brush.linearGradient(g))
-                                .border(if (bg == i) 3.dp else 0.dp, MaterialTheme.colorScheme.primary, CircleShape).clickable { bg = i },
-                        )
-                    }
-                }
-            } else {
-                OutlinedTextField(
-                    value = text, onValueChange = { text = it.take(max) },
-                    placeholder = { Text(if (story) "Add a caption (optional)" else "What's on your mind?") },
-                    supportingText = { Text("${text.length}/$max") },
-                    minLines = if (story) 1 else 4, maxLines = 8, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth(),
-                )
-            }
+            OutlinedTextField(
+                value = text, onValueChange = { text = it.take(500) },
+                placeholder = { Text("What's on your mind?") },
+                supportingText = { Text("${text.length}/500") },
+                minLines = 4, maxLines = 8, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth(),
+            )
             photo?.let { (_, bmp) ->
                 Spacer(Modifier.height(10.dp))
                 Image(bmp.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().heightIn(max = 340.dp).clip(RoundedCornerShape(20.dp)))
@@ -518,17 +743,14 @@ fun CreateScreen(vm: MainViewModel) {
                 ) { Icon(Icons.Default.PhotoLibrary, null); Spacer(Modifier.width(8.dp)); Text(if (photo == null) "Add photo" else "Change photo") }
                 if (photo != null) TextButton(onClick = { photo = null }) { Text("Remove") }
             }
-            Footnote(
-                if (story) "Stories are seen by people who follow you or chat with you, and disappear after 24 hours."
-                else "Posts are public: anyone who can find your profile can see them."
-            )
+            Footnote("Posts are public: anyone who can find your profile can see them. Stories are added from the row above your chats.")
             ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp)) }
         }
         Button(
-            onClick = { vm.publish(story, text, photo?.first, bg) },
+            onClick = { vm.publish(false, text, photo?.first, 0) },
             enabled = (text.isNotBlank() || photo != null) && !ui.busy,
             shape = RoundedCornerShape(20.dp),
             modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(20.dp).height(52.dp),
-        ) { Text(if (ui.busy) "Posting…" else if (story) "Share story" else "Post") }
+        ) { Text(if (ui.busy) "Posting…" else "Post") }
     }
 }

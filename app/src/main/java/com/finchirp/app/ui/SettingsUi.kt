@@ -78,7 +78,7 @@ private fun HourStepper(label: String, hour: Int, onChange: (Int) -> Unit) {
 }
 
 @Composable
-private fun InfoRow(title: String, value: String, note: String?) {
+internal fun InfoRow(title: String, value: String, note: String?) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(title, Modifier.weight(1f), fontWeight = FontWeight.Medium)
@@ -96,6 +96,39 @@ fun AppearanceScreen(vm: MainViewModel) {
     SettingsPage("Appearance", onBack = { vm.back() }) {
         SubHeading("Preview")
         ChatPreview(s)
+
+        SubHeading("Interface style")
+        Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+            listOf(
+                Triple(0, "Expressive", "Scenery, glow and a floating glass bar. The original look."),
+                Triple(1, "Professional", "Flat surfaces, tidy cards and a docked bar. Calm and business-like."),
+                Triple(2, "Minimal", "No borders or decoration. Just text, space and one accent."),
+            ).forEach { (i, name, desc) ->
+                val sel = s.uiStyle == i
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(if (i == 0) 20.dp else if (i == 1) 14.dp else 10.dp))
+                        .background(if (sel) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent)
+                        .border(if (sel) 2.dp else 1.dp, if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(if (i == 0) 20.dp else if (i == 1) 14.dp else 10.dp))
+                        .clickable {
+                            vm.updateSettings {
+                                when (i) {
+                                    1 -> it.copy(uiStyle = 1, palette = 3, accent = -1, scenery = Scenery.Off, avatarShape = AvatarShape.Rounded, density = Density.Comfortable)
+                                    2 -> it.copy(uiStyle = 2, palette = 6, accent = -1, scenery = Scenery.Off, avatarShape = AvatarShape.Circle, density = Density.Compact)
+                                    else -> it.copy(uiStyle = 0, scenery = Scenery.Subtle)
+                                }
+                            }
+                        }.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(name, fontWeight = FontWeight.SemiBold, color = if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                        Text(desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (sel) Icon(Icons.Default.CheckCircle, null, tint = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+        Footnote("Picking a style also sets a matching colour theme, density and avatar shape. You can still change each one below.")
 
         SubHeading("App icon")
         AppIconPicker(vm, s)
@@ -184,6 +217,7 @@ fun AppearanceScreen(vm: MainViewModel) {
             SwitchRow("Navigation labels", "Show names under the bottom icons.", s.navLabels) { v -> vm.updateSettings { it.copy(navLabels = v) } }
         }
 
+        if (s.uiStyle == 0) {
         SubHeading("Bottom bar style")
         Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
             NavStyleNames.forEachIndexed { i, name ->
@@ -204,6 +238,7 @@ fun AppearanceScreen(vm: MainViewModel) {
                     )
                 }
             }
+        }
         }
 
         SubHeading("Stories")

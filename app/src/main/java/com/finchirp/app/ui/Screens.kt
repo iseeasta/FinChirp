@@ -142,6 +142,8 @@ fun FinChirpApp(vm: MainViewModel) {
                     Page.Create -> CreateScreen(vm)
                     Page.Stories -> StoryViewerScreen(vm)
                     Page.Viewers -> ViewersScreen(vm)
+                    Page.StoryCompose -> StoryComposeScreen(vm)
+                    Page.StorySettings -> StorySettingsScreen(vm)
                     Page.Contacts -> ContactsScreen(vm)
                 }
             }

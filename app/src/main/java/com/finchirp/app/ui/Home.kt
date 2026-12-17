@@ -87,8 +87,6 @@ fun HomeScreen(vm: MainViewModel) {
     val badge by vm.requestBadge.collectAsStateWithLifecycle()
     val chats by vm.chats.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
-    var sheet by remember { mutableStateOf(false) }
-
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         when (ui.tab) {
             Tab.Chats -> ChatsTab(vm, chats)
@@ -107,19 +105,11 @@ fun HomeScreen(vm: MainViewModel) {
             showLabels = settings.navLabels,
             style = settings.navStyle,
             onSelect = { vm.selectTab(Tab.entries[it]) },
-            onPlus = { sheet = true },
+            onPlus = { vm.openCreate(false) },
             modifier = Modifier.align(Alignment.BottomCenter),
         )
     }
-
-    if (sheet) {
-        ModalBottomSheet(onDismissRequest = { sheet = false }, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
-            Column(Modifier.padding(horizontal = 8.dp).navigationBarsPadding().padding(bottom = 16.dp)) {
-                NavRow(Icons.Default.AddAPhoto, "Add to your story", "Photo or text, gone after 24 hours") { sheet = false; vm.openCreate(true) }
-                NavRow(Icons.Default.Edit, "Write a post", "Text and a photo, visible on your profile") { sheet = false; vm.openCreate(false) }
-            }
-        }
-    }
+}
 }
 
 // ───────────────────────── chats ─────────────────────────
@@ -183,10 +173,10 @@ private fun ChatsTab(vm: MainViewModel, chats: List<ChatItem>) {
                 var more by remember { mutableStateOf(false) }
                 Box {
                     HeaderAction(Icons.Default.MoreVert, "More") { more = true }
-                    DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
-                        DropdownMenuItem(text = { Text("New group") }, leadingIcon = { Icon(Icons.Default.GroupAdd, null) }, onClick = { more = false; vm.openPage(Page.NewGroup) })
-                        DropdownMenuItem(text = { Text("Invite code") }, leadingIcon = { Icon(Icons.Default.VpnKey, null) }, onClick = { more = false; vm.openPage(Page.Invite) })
-                        DropdownMenuItem(text = { Text("Find people") }, leadingIcon = { Icon(Icons.Default.PersonAdd, null) }, onClick = { more = false; vm.selectTab(Tab.Search) })
+                    FcMenu(expanded = more, onDismiss = { more = false }) {
+                        FcMenuItem(Icons.Default.GroupAdd, "New group", "Chat with up to 30 people") { more = false; vm.openPage(Page.NewGroup) }
+                        FcMenuItem(Icons.Default.VpnKey, "Invite code", "Share a one-time code") { more = false; vm.openPage(Page.Invite) }
+                        FcMenuItem(Icons.Default.PersonAdd, "Find people", "Search by username") { more = false; vm.selectTab(Tab.Search) }
                     }
                 }
             }

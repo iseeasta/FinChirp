@@ -142,13 +142,13 @@ fun ChatScreen(vm: MainViewModel) {
             }
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("Chat info") }, onClick = { menu = false; vm.openPage(Page.ChatInfo) })
-                    if (!chat.isGroup && chat.partnerUsername != null) DropdownMenuItem(text = { Text("View profile") }, onClick = { menu = false; vm.openProfile(chat.partnerUsername!!) })
-                    DropdownMenuItem(
-                        text = { Text(if (chat.muted) "Unmute notifications" else "Mute notifications") },
-                        onClick = { vm.setMuted(chat.roomId, !chat.muted); menu = false },
-                    )
+                FcMenu(expanded = menu, onDismiss = { menu = false }) {
+                    FcMenuItem(Icons.Default.Info, "Chat info") { menu = false; vm.openPage(Page.ChatInfo) }
+                    if (!chat.isGroup && chat.partnerUsername != null) FcMenuItem(Icons.Default.Person, "View profile") { menu = false; vm.openProfile(chat.partnerUsername!!) }
+                    FcMenuItem(
+                        if (chat.muted) Icons.Default.NotificationsActive else Icons.Default.NotificationsOff,
+                        if (chat.muted) "Unmute notifications" else "Mute notifications",
+                    ) { vm.setMuted(chat.roomId, !chat.muted); menu = false }
                 }
             }
         }
