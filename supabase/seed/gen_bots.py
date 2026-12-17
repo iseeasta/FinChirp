@@ -246,6 +246,9 @@ for u, d, e, c, cat, bio, projs, posts in B:
     assert 3 <= len(u) <= 20 and len(d) <= 30 and len(bio) <= 140, u
     data.append({"u": u, "d": d, "e": e, "c": c, "cat": cat, "bio": bio,
                  "p": [{"t": t, "s": s, "k": k.split(","), "st": st, "d": ds} for t, s, k, st, ds in projs], "x": posts})
+import sys
+lo, hi = (int(sys.argv[1]), int(sys.argv[2])) if len(sys.argv) > 2 else (0, 50)
+data = data[lo:hi]
 js = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("'", "''")
 print("""-- Seed: 50 official BOT accounts (dev/demo). Idempotent. No fake engagement: no likes, comments or follows are created.
 do $seed$
