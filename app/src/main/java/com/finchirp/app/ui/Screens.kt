@@ -140,6 +140,7 @@ fun FinChirpApp(vm: MainViewModel) {
                     Page.Profile -> ProfileScreen(vm)
                     Page.FollowList -> FollowListScreen(vm)
                     Page.Create -> CreateScreen(vm)
+                    Page.Post -> PostScreen(vm)
                     Page.Stories -> StoryViewerScreen(vm)
                     Page.Viewers -> ViewersScreen(vm)
                     Page.StoryCompose -> StoryComposeScreen(vm)

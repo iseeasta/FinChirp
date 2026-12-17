@@ -52,7 +52,26 @@ data class PostRow(
     val image: String? = null,
     @SerialName("created_at") val createdAt: String,
     val mine: Boolean = false,
+    @SerialName("like_count") val likeCount: Int = 0,
+    @SerialName("comment_count") val commentCount: Int = 0,
+    @SerialName("liked_by_me") val likedByMe: Boolean = false,
 )
+
+@Serializable
+data class CommentRow(
+    val id: String,
+    val username: String,
+    @SerialName("display_name") val displayName: String,
+    @SerialName("avatar_emoji") val emoji: String,
+    @SerialName("avatar_color") val color: Int = 0,
+    @SerialName("avatar_border") val border: String = "none",
+    val body: String,
+    @SerialName("created_at") val createdAt: String,
+    val mine: Boolean = false,
+)
+
+@Serializable
+data class LikeResult(val liked: Boolean, @SerialName("like_count") val likeCount: Int)
 
 @Serializable
 data class StoryRow(
@@ -108,12 +127,31 @@ class SocialApi(private val repo: Repo) {
     suspend fun follows(username: String, kind: String): List<MiniPerson> =
         pg.rpc("list_follows", buildJsonObject { put("p_username", username); put("p_kind", kind) }).decodeList()
 
-    suspend fun posts(author: String?, beforeIso: String? = null, limit: Int = 20): List<PostRow> =
-        pg.rpc("list_posts", buildJsonObject {
+    suspend fun posts(author: String?, beforeIso: String? = null, limit: Int = 20, mode: String = "foryou", query: String? = null): List<PostRow> =
+        pg.rpc("feed_posts", buildJsonObject {
             if (author == null) put("p_author", JsonNull) else put("p_author", author)
+            put("p_mode", mode)
+            if (query.isNullOrBlank()) put("p_query", JsonNull) else put("p_query", query)
             if (beforeIso == null) put("p_before", JsonNull) else put("p_before", beforeIso)
             put("p_limit", limit)
         }).decodeList()
+
+    suspend fun post(id: String): PostRow? =
+        pg.rpc("get_post", buildJsonObject { put("p_id", id) }).decodeList<PostRow>().firstOrNull()
+
+    suspend fun toggleLike(id: String): LikeResult =
+        pg.rpc("toggle_like", buildJsonObject { put("p_post", id) }).decodeList<LikeResult>().first()
+
+    suspend fun comments(id: String, sort: String): List<CommentRow> =
+        pg.rpc("list_comments", buildJsonObject { put("p_post", id); put("p_sort", sort) }).decodeList()
+
+    suspend fun addComment(id: String, body: String) {
+        pg.rpc("add_comment", buildJsonObject { put("p_post", id); put("p_body", body) })
+    }
+
+    suspend fun deleteComment(id: String) {
+        pg.rpc("delete_comment", buildJsonObject { put("p_id", id) })
+    }
 
     /** Uploads a prepared JPEG to my own folder in the posts bucket and returns its path. */
     suspend fun uploadImage(jpeg: ByteArray): String {

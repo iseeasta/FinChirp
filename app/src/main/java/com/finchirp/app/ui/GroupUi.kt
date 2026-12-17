@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -55,7 +56,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.finchirp.app.MainViewModel
 import com.finchirp.app.Page
 
-private val GroupEmojis = listOf("👥", "📚", "🎮", "🎧", "🏠", "💼", "🚀", "🔥", "🌍", "🍕", "⚽", "🎬")
+private val GroupEmojis = listOf(
+    "👥", "📚", "🎮", "🎧", "🏠", "💼", "🚀", "🔥", "🌍", "🍕", "⚽", "🎬",
+    "💻", "🎨", "🎵", "📷", "✈️", "🍜", "🏋️", "🌸", "🐱", "☕", "💡", "🎓",
+)
 
 /** Create (editing = false) or rename (editing = true) a group. */
 @Composable
@@ -66,25 +70,50 @@ fun GroupForm(vm: MainViewModel, editing: Boolean) {
     var name by rememberSaveable { mutableStateOf(cur?.groupName ?: "") }
     var emoji by rememberSaveable { mutableStateOf(cur?.groupEmoji ?: GroupEmojis.first()) }
     var color by rememberSaveable { mutableStateOf(cur?.groupColor ?: 4) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val picked = remember { mutableStateListOf<String>() }
+    val scheme = MaterialTheme.colorScheme
+    LaunchedEffect(Unit) { if (!editing) vm.loadContacts() }
 
     Column(Modifier.fillMaxSize().imePadding()) {
         ScreenHeader(if (editing) "Edit group" else "New group", onBack = { vm.back() })
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
-            Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) { Avatar(emoji, color, 96.dp) }
+            // live preview
+            Box(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
+                    .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(AvatarColors[color].copy(alpha = 0.55f), scheme.surfaceVariant.copy(alpha = 0.4f)))),
+            ) {
+                Column(Modifier.fillMaxWidth().padding(vertical = 22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Avatar(emoji, color, 92.dp)
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        name.ifBlank { "Group name" }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                        color = if (name.isBlank()) scheme.onSurfaceVariant else scheme.onSurface,
+                    )
+                    Text(
+                        if (editing) "Editing" else "${picked.size + 1} ${if (picked.isEmpty()) "member" else "members"} · you are the admin",
+                        style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Spacer(Modifier.height(16.dp))
             OutlinedTextField(
                 value = name, onValueChange = { name = it.take(40) },
                 label = { Text("Group name") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                supportingText = { Text("${name.length}/40", modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.End) },
             )
             SectionLabel("Icon")
             GroupEmojis.chunked(6).forEach { row ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     row.forEach { e ->
                         Box(
-                            Modifier.size(48.dp).clip(CircleShape)
-                                .then(if (e == emoji) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier)
+                            Modifier.size(48.dp).clip(RoundedCornerShape(16.dp))
+                                .background(if (e == emoji) scheme.primary.copy(alpha = 0.18f) else scheme.surfaceVariant.copy(alpha = 0.5f))
+                                .then(if (e == emoji) Modifier.border(2.dp, scheme.primary, RoundedCornerShape(16.dp)) else Modifier)
                                 .clickable { emoji = e },
                             contentAlignment = Alignment.Center,
-                        ) { Text(e, fontSize = 26.sp) }
+                        ) { Text(e, fontSize = 24.sp) }
                     }
                 }
             }
@@ -94,25 +123,86 @@ fun GroupForm(vm: MainViewModel, editing: Boolean) {
                     row.forEach { i ->
                         Box(
                             Modifier.size(40.dp).clip(CircleShape).background(AvatarColors[i])
-                                .then(if (i == color) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier)
+                                .then(if (i == color) Modifier.border(3.dp, scheme.onSurface, CircleShape) else Modifier)
                                 .clickable { color = i },
-                        )
+                            contentAlignment = Alignment.Center,
+                        ) { if (i == color) Icon(Icons.Default.Check, null, tint = scheme.surface, modifier = Modifier.size(20.dp)) }
                     }
                 }
             }
             if (!editing) {
+                SectionLabel("Add people")
+                if (ui.contacts.isEmpty()) {
+                    Text(
+                        "You can only add people you already chat with. Start a chat first, then add them from the group page.",
+                        style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
+                    )
+                } else {
+                    if (picked.isNotEmpty()) {
+                        androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 8.dp)) {
+                            items(picked.toList().size) { idx ->
+                                val u = picked[idx]
+                                val c = ui.contacts.firstOrNull { it.username == u }
+                                Row(
+                                    Modifier.clip(RoundedCornerShape(50)).background(scheme.primary.copy(alpha = 0.16f))
+                                        .clickable { picked.remove(u) }.padding(start = 4.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Avatar(c?.emoji, c?.color ?: 0, 24.dp, circle = true)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(c?.displayName ?: u, style = MaterialTheme.typography.labelLarge)
+                                    Spacer(Modifier.width(4.dp))
+                                    Icon(Icons.Default.Close, "Remove", modifier = Modifier.size(14.dp))
+                                }
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = query, onValueChange = { query = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        placeholder = { Text("Search your contacts") }, shape = RoundedCornerShape(16.dp),
+                        leadingIcon = { Icon(Icons.Default.Search, null) },
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    val q = query.trim().lowercase()
+                    ui.contacts.filter { q.isEmpty() || it.displayName.lowercase().contains(q) || it.username.lowercase().contains(q) }.forEach { c ->
+                        val on = c.username in picked
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable {
+                                if (on) picked.remove(c.username) else if (picked.size < 29) picked.add(c.username)
+                            }.padding(vertical = 8.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Avatar(c.emoji, c.color, 42.dp, circle = true)
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(c.displayName, fontWeight = FontWeight.Medium)
+                                Text("@${c.username}", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                            }
+                            Box(
+                                Modifier.size(24.dp).clip(CircleShape)
+                                    .background(if (on) scheme.primary else androidx.compose.ui.graphics.Color.Transparent)
+                                    .border(2.dp, if (on) scheme.primary else scheme.outline, CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) { if (on) Icon(Icons.Default.Check, null, tint = scheme.onPrimary, modifier = Modifier.size(16.dp)) }
+                        }
+                    }
+                }
                 Spacer(Modifier.height(12.dp))
-                Text(
-                    "You'll be the admin. After creating it you can add people you already chat with (up to 30).",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Text("Groups hold up to 30 people. You can add or remove members any time.", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                Spacer(Modifier.height(8.dp))
             }
         }
         Button(
-            onClick = { if (editing) vm.updateGroup(name, emoji, color) else vm.createGroup(name, emoji, color) },
-            enabled = !ui.busy,
-            modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(20.dp),
-        ) { Text(if (ui.busy) "Please wait…" else if (editing) "Save" else "Create group") }
+            onClick = { if (editing) vm.updateGroup(name, emoji, color) else vm.createGroup(name, emoji, color, picked.toList()) },
+            enabled = !ui.busy && name.isNotBlank(),
+            shape = RoundedCornerShape(20.dp),
+            modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(20.dp).height(52.dp),
+        ) {
+            Text(
+                if (ui.busy) "Please wait…" else if (editing) "Save"
+                else if (picked.isEmpty()) "Create group" else "Create group with ${picked.size} ${if (picked.size == 1) "person" else "people"}",
+            )
+        }
     }
 }
 
@@ -137,7 +227,11 @@ fun ChatInfoScreen(vm: MainViewModel) {
         ) {
         val partner = if (chat.isGroup) null else ui.partner
         Box(Modifier.fillMaxWidth()) {
-            ProfileBanner(partner?.banner ?: "p:night", Modifier.matchParentSize())
+            if (chat.isGroup) Box(
+                Modifier.matchParentSize().background(
+                    androidx.compose.ui.graphics.Brush.verticalGradient(listOf(AvatarColors[chat.color.coerceIn(0, AvatarColors.lastIndex)].copy(alpha = 0.6f), MaterialTheme.colorScheme.background)),
+                ),
+            ) else ProfileBanner(partner?.banner ?: "p:night", Modifier.matchParentSize())
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 ScreenHeader(if (chat.isGroup) "Group info" else "Chat info", onBack = { vm.back() })
                 Spacer(Modifier.height(10.dp))
@@ -160,10 +254,6 @@ fun ChatInfoScreen(vm: MainViewModel) {
             }
             if (chat.isGroup) {
                 Text("${chat.memberCount} members", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (chat.isAdmin) {
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedButton(onClick = { vm.openPage(Page.EditGroup) }) { Text("Edit name and icon") }
-                }
             }
             Spacer(Modifier.height(18.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -173,6 +263,7 @@ fun ChatInfoScreen(vm: MainViewModel) {
                     if (chat.muted) "Unmute" else "Mute", Modifier.weight(1f), selected = chat.muted,
                 ) { vm.setMuted(chat.roomId, !chat.muted) }
                 InfoTile(Icons.Default.Wallpaper, "Wallpaper", Modifier.weight(1f)) { vm.openPage(Page.ChatWallpaper) }
+                if (chat.isGroup && chat.isAdmin) InfoTile(Icons.Default.Edit, "Edit", Modifier.weight(1f)) { vm.openPage(Page.EditGroup) }
             }
             Spacer(Modifier.height(10.dp))
             GroupCard {
@@ -183,24 +274,45 @@ fun ChatInfoScreen(vm: MainViewModel) {
             }
 
             if (chat.isGroup) {
-                SectionLabel("Members")
+                SectionLabel("Members · ${ui.members.size}")
                 if (chat.isAdmin) {
-                    Button(onClick = { vm.loadContacts(); addDialog = true }, modifier = Modifier.fillMaxWidth()) { Text("Add members") }
+                    Button(
+                        onClick = { vm.loadContacts(); addDialog = true }, modifier = Modifier.fillMaxWidth().height(48.dp),
+                        shape = RoundedCornerShape(16.dp),
+                    ) { Icon(Icons.Default.PersonAdd, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Add members") }
                     Spacer(Modifier.height(8.dp))
                 }
-                ui.members.forEach { m ->
+                var filter by remember { mutableStateOf(0) }
+                var mq by remember { mutableStateOf("") }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    listOf("All", "Admins").forEachIndexed { i, t ->
+                        androidx.compose.material3.FilterChip(selected = filter == i, onClick = { filter = i }, label = { Text(t) })
+                    }
+                }
+                OutlinedTextField(
+                    value = mq, onValueChange = { mq = it }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                    placeholder = { Text("Search members") }, leadingIcon = { Icon(Icons.Default.Search, null) },
+                    shape = RoundedCornerShape(16.dp),
+                )
+                val q = mq.trim().lowercase()
+                ui.members.filter {
+                    (filter == 0 || it.role == "admin") && (q.isEmpty() || it.displayName.lowercase().contains(q) || it.username.lowercase().contains(q))
+                }.sortedByDescending { it.role == "admin" }.forEach { m ->
                     var menu by remember { mutableStateOf(false) }
                     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Avatar(m.emoji, m.color, 40.dp)
+                        Avatar(m.emoji, m.color, 44.dp, circle = true)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(m.displayName + if (m.isMe) " (you)" else "", fontWeight = FontWeight.Medium)
                             Text("@${m.username}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        if (m.role == "admin") Text("Admin", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        if (m.role == "admin") Text(
+                            "Admin", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)).padding(horizontal = 10.dp, vertical = 3.dp),
+                        )
                         if (chat.isAdmin && !m.isMe) {
                             Box {
-                                TextButton(onClick = { menu = true }) { Text("⋮") }
+                                androidx.compose.material3.IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Member options") }
                                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                     DropdownMenuItem(
                                         text = { Text(if (m.role == "admin") "Remove admin" else "Make admin") },

@@ -83,6 +83,7 @@ import com.finchirp.app.data.SearchHit
 
 @Composable
 fun HomeScreen(vm: MainViewModel) {
+    var showPlus by remember { mutableStateOf(false) }
     val ui by vm.ui.collectAsStateWithLifecycle()
     val badge by vm.requestBadge.collectAsStateWithLifecycle()
     val chats by vm.chats.collectAsStateWithLifecycle()
@@ -105,9 +106,30 @@ fun HomeScreen(vm: MainViewModel) {
             showLabels = settings.navLabels,
             style = settings.navStyle,
             onSelect = { vm.selectTab(Tab.entries[it]) },
-            onPlus = { vm.openCreate(false) },
+            onPlus = { showPlus = true },
             modifier = Modifier.align(Alignment.BottomCenter),
         )
+        if (showPlus) ModalBottomSheet(onDismissRequest = { showPlus = false }) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
+                Text("Create", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable { showPlus = false; vm.openCreate(false) }.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconBadge(Icons.Default.Edit, 44.dp); Spacer(Modifier.width(14.dp))
+                    Column { Text("Write a post", fontWeight = FontWeight.Medium); Text("Share text and a photo with everyone", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                }
+                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconBadge(Icons.Default.Folder, 44.dp); Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) { Text("Add a project", fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant); Text("Show off what you're building", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    Text(
+                        "Coming soon", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)).padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -305,7 +327,7 @@ private fun UnreadPill(n: Int) {
 
 // ───────────────────────── search ─────────────────────────
 
-private enum class SearchMode { People, MyChats }
+private enum class SearchMode { People, Posts, MyChats }
 
 @Composable
 private fun SearchTab(vm: MainViewModel, chats: List<ChatItem>) {
@@ -314,30 +336,14 @@ private fun SearchTab(vm: MainViewModel, chats: List<ChatItem>) {
     var mode by rememberSaveable { mutableStateOf(SearchMode.People) }
     var local by rememberSaveable { mutableStateOf("") }
     Column(Modifier.fillMaxSize()) {
-        TabHeader("Search") {
-            var menu by remember { mutableStateOf(false) }
-            Box {
-                HeaderAction(Icons.Default.FilterList, "Search in") { menu = true }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(
-                        text = { Text("People (by username)") },
-                        leadingIcon = { if (mode == SearchMode.People) Icon(Icons.Default.Check, null) },
-                        onClick = { mode = SearchMode.People; menu = false },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("My chats") },
-                        leadingIcon = { if (mode == SearchMode.MyChats) Icon(Icons.Default.Check, null) },
-                        onClick = { mode = SearchMode.MyChats; menu = false },
-                    )
-                }
-            }
-        }
+        TabHeader("Search")
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
             val people = mode == SearchMode.People
+            val posts = mode == SearchMode.Posts
             TextField(
                 value = if (people) ui.query else local,
-                onValueChange = { if (people) vm.setQuery(it) else local = it.take(40) },
-                placeholder = { Text(if (people) "Search by username" else "Search your chats") },
+                onValueChange = { if (people) vm.setQuery(it) else { local = it.take(40); if (posts) vm.searchPosts(local) else Unit } },
+                placeholder = { Text(if (people) "Search by username" else if (posts) "Search posts" else "Search your chats") },
                 leadingIcon = { Icon(Icons.Default.Search, null) },
                 prefix = if (people) ({ Text("@") }) else null,
                 singleLine = true,
@@ -352,7 +358,24 @@ private fun SearchTab(vm: MainViewModel, chats: List<ChatItem>) {
                 keyboardActions = KeyboardActions(onSearch = { if (people) vm.search() }),
                 modifier = Modifier.fillMaxWidth(),
             )
-            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(SearchMode.People to "People", SearchMode.Posts to "Posts", SearchMode.MyChats to "Chats").forEach { (m, t) ->
+                    androidx.compose.material3.FilterChip(selected = mode == m, onClick = { mode = m; local = ""; vm.searchPosts("") }, label = { Text(t) })
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            if (posts) {
+                val hits = ui.postHits
+                when {
+                    local.isBlank() -> Text("Type to search posts.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
+                    hits == null -> Unit
+                    hits.isEmpty() -> Text("No posts match.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
+                    else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(top = 8.dp, bottom = FloatingBarSpace)) {
+                        items(hits, key = { "hit-" + it.id }) { PostCard(it, vm) }
+                    }
+                }
+                return@Column
+            }
             if (!people) {
                 val q = local.trim().lowercase()
                 val hits = if (q.isEmpty()) emptyList() else chats.filter {
@@ -400,8 +423,26 @@ private fun SearchTab(vm: MainViewModel, chats: List<ChatItem>) {
                             QuickTile("Invite code", Icons.Default.VpnKey, Modifier.weight(1f)) { vm.openPage(Page.Invite) }
                             QuickTile("Blocked", Icons.Default.Block, Modifier.weight(1f)) { vm.openPage(Page.Blocked) }
                         }
-                        Text("Latest posts", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
-                        if (ui.feed.isEmpty()) Text("No posts yet. Be the first: tap + to write one.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(16.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            listOf("For you", "Following", "Popular").forEachIndexed { i, t ->
+                                androidx.compose.material3.FilterChip(selected = ui.feedMode == i, onClick = { vm.setFeedMode(i) }, label = { Text(t) })
+                            }
+                            androidx.compose.material3.FilterChip(selected = false, onClick = {}, enabled = false, label = { Text("Projects · soon") })
+                        }
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 10.dp).clip(RoundedCornerShape(20.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant).clickable { vm.openCreate(false) }.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Default.Edit, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.width(12.dp))
+                            Text("What's on your mind?", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (ui.feed.isEmpty()) Text(
+                            if (ui.feedMode == 1) "Nothing here. Follow people to see their posts." else "No posts yet. Be the first: tap + to write one.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                     items(ui.feed, key = { "post-" + it.id }) { p ->
                         Box(Modifier.padding(bottom = 10.dp)) { PostCard(p, vm) }

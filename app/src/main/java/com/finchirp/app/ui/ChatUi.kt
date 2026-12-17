@@ -194,7 +194,7 @@ fun ChatScreen(vm: MainViewModel) {
         LazyColumn(
             state = state,
             modifier = Modifier.weight(1f).fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp),
         ) {
             items(visible, key = { it.id }) { m ->
@@ -208,7 +208,7 @@ fun ChatScreen(vm: MainViewModel) {
                         onVote = { p, i -> vm.vote(p, i) },
                         onClose = { p -> vm.closePoll(p) },
                     )
-                    else -> Bubble(m, mine = mine, who = who, st = settings, onRetry = { vm.retry(m.id) }, onLongPress = { selected = m })
+                    else -> Bubble(m, mine = mine, who = who, person = ui.people[m.senderId], st = settings, onRetry = { vm.retry(m.id) }, onLongPress = { selected = m })
                 }
             }
         }
@@ -291,23 +291,39 @@ private fun ShareCodeButton(code: String) {
 }
 
 @Composable
-private fun Bubble(m: MessageEntity, mine: Boolean, who: String?, st: com.finchirp.app.data.AppSettings, onRetry: () -> Unit, onLongPress: () -> Unit) {
+private fun Bubble(
+    m: MessageEntity, mine: Boolean, who: String?, person: com.finchirp.app.data.PersonRow?,
+    st: com.finchirp.app.data.AppSettings, onRetry: () -> Unit, onLongPress: () -> Unit,
+) {
     val scheme = MaterialTheme.colorScheme
-    val (bg, fg) = bubbleColorsFor(st, mine)
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
+    val (bg0, fg) = bubbleColorsFor(st, mine)
+    val bg = if (mine) bg0 else scheme.surfaceVariant.copy(alpha = 0.55f)
+    val shape = if (mine) RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 5.dp)
+    else RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 5.dp, bottomEnd = 20.dp)
+    val border = if (mine) scheme.primary.copy(alpha = 0.55f) else scheme.outline.copy(alpha = 0.55f)
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        if (who != null) {
+            Avatar(person?.emoji, person?.color ?: 0, 32.dp, circle = true)
+            Spacer(Modifier.width(8.dp))
+        }
         Surface(
             color = bg,
             contentColor = fg,
-            shape = bubbleShapeFor(st, mine),
-            modifier = Modifier.widthIn(max = 300.dp).combinedClickable(
+            shape = shape,
+            border = androidx.compose.foundation.BorderStroke(1.dp, border),
+            modifier = Modifier.widthIn(max = 290.dp).combinedClickable(
                 onClick = { if (m.status == Status.FAILED) onRetry() },
                 onLongClick = onLongPress,
             ),
         ) {
-            Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
-                if (who != null) Text(who, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = scheme.primary)
+            Column(Modifier.padding(start = 14.dp, end = 12.dp, top = 8.dp, bottom = 6.dp)) {
+                if (who != null) Text(who, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = scheme.primary)
                 Text(m.body)
-                val tick = if (mine && st.showTicks && m.status == Status.SENT) "  ✓" else ""
+                val tick = if (mine && st.showTicks && m.status == Status.SENT) "  ✓✓" else ""
                 val meta = when (m.status) {
                     Status.PENDING -> (if (st.showTimestamps) formatTime(m.createdAt) else "") + "  …"
                     Status.FAILED -> "Failed. Tap to retry"
@@ -316,8 +332,8 @@ private fun Bubble(m: MessageEntity, mine: Boolean, who: String?, st: com.finchi
                 if (meta.isNotBlank()) Text(
                     meta,
                     fontSize = 11.sp,
-                    modifier = Modifier.align(Alignment.End),
-                    color = if (m.status == Status.FAILED) scheme.error else fg.copy(alpha = 0.7f),
+                    modifier = Modifier.align(Alignment.End).padding(top = 2.dp),
+                    color = if (m.status == Status.FAILED) scheme.error else fg.copy(alpha = 0.65f),
                 )
             }
         }

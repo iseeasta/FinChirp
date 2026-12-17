@@ -49,7 +49,7 @@ enum class Page {
     None, Chat, EditProfile, Blocked, Invite,
     Appearance, Notifications, Privacy, About, NewGroup, EditGroup, ChatInfo, NewPoll,
     ChatSettings, Storage, Staff, ChatWallpaper, Groups, Contacts,
-    Profile, FollowList, Create, Stories, Viewers, StoryCompose, StorySettings,
+    Profile, FollowList, Create, Stories, Viewers, StoryCompose, StorySettings, Post,
 }
 enum class ChatFilter { All, Unread, Groups, Direct }
 
@@ -90,6 +90,12 @@ data class UiState(
     val followList: List<com.finchirp.app.data.MiniPerson> = emptyList(),
     val followKind: String = "followers",
     val feed: List<com.finchirp.app.data.PostRow> = emptyList(),
+    val feedMode: Int = 0,
+    val postFrom: Page = Page.None,
+    val openPost: com.finchirp.app.data.PostRow? = null,
+    val comments: List<com.finchirp.app.data.CommentRow> = emptyList(),
+    val commentSort: String = "new",
+    val postHits: List<com.finchirp.app.data.PostRow>? = null,
     val stories: List<com.finchirp.app.data.StoryRow> = emptyList(),
     val storyOf: String? = null, // username whose stories are being watched
     val viewers: List<com.finchirp.app.data.ViewerRow> = emptyList(),
@@ -343,6 +349,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 Page.Viewers -> it.copy(page = Page.Stories)
                 Page.StoryCompose -> it.copy(page = Page.None, storyDraft = null)
                 Page.Stories -> it.copy(page = it.prevPage, storyOf = null)
+                Page.Post -> it.copy(page = it.postFrom, openPost = null, comments = emptyList())
                 Page.Profile -> it.copy(page = it.prevPage, card = null)
                 Page.ChatInfo, Page.NewPoll -> it.copy(page = Page.Chat)
                 Page.ChatWallpaper -> it.copy(page = Page.ChatInfo)
@@ -549,7 +556,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ───── groups ─────
 
-    fun createGroup(name: String, emoji: String, color: Int) = launchBusy {
+    fun createGroup(name: String, emoji: String, color: Int, members: List<String> = emptyList()) = launchBusy {
         val n = name.trim()
         if (n.isEmpty()) return@launchBusy fail("Give the group a name.")
         val r = repo.createGroup(n, emoji, color)
@@ -565,7 +572,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         refreshChatsQuiet()
         val id = r.roomId ?: return@launchBusy
-        _ui.update { it.copy(page = Page.ChatInfo, roomId = id, polls = emptyMap(), info = "Group created. Add members from your contacts.") }
+        var added = 0
+        members.forEach { u -> if (runCatching { repo.addMember(id, u) }.getOrNull()?.ok == true) added++ }
+        _ui.update {
+            it.copy(
+                page = Page.ChatInfo, roomId = id, polls = emptyMap(),
+                info = if (added > 0) "Group created with $added ${if (added == 1) "person" else "people"}." else "Group created. Add members from your contacts.",
+            )
+        }
         loadMembers()
         refreshPeople()
     }
@@ -732,8 +746,56 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update { it.copy(page = Page.None, card = null, info = "Blocked @$username") }
     }
 
+    private val feedModes = listOf("foryou", "following", "popular")
+
     fun refreshFeed() = viewModelScope.launch {
-        runCatching { repo.social.posts(null, null, 30) }.onSuccess { l -> _ui.update { it.copy(feed = l) } }
+        val m = feedModes[_ui.value.feedMode]
+        runCatching { repo.social.posts(null, null, 30, m) }.onSuccess { l -> _ui.update { it.copy(feed = l) } }
+    }
+
+    fun setFeedMode(i: Int) { _ui.update { it.copy(feedMode = i, feed = emptyList()) }; refreshFeed() }
+
+    fun searchPosts(q: String) = viewModelScope.launch {
+        if (q.isBlank()) { _ui.update { it.copy(postHits = null) }; return@launch }
+        runCatching { repo.social.posts(null, null, 30, "foryou", q) }.onSuccess { l -> _ui.update { it.copy(postHits = l) } }
+    }
+
+    private fun patchPost(p: com.finchirp.app.data.PostRow) {
+        fun List<com.finchirp.app.data.PostRow>.sw() = map { if (it.id == p.id) p else it }
+        _ui.update { s -> s.copy(feed = s.feed.sw(), cardPosts = s.cardPosts.sw(), postHits = s.postHits?.sw(), openPost = if (s.openPost?.id == p.id) p else s.openPost) }
+    }
+
+    fun openPost(p: com.finchirp.app.data.PostRow) {
+        _ui.update { it.copy(postFrom = if (it.page == Page.Post) it.postFrom else it.page, page = Page.Post, openPost = p, comments = emptyList(), commentSort = "new", error = null) }
+        loadComments()
+        viewModelScope.launch { runCatching { repo.social.post(p.id) }.getOrNull()?.let { patchPost(it) } }
+    }
+
+    fun loadComments() = viewModelScope.launch {
+        val p = _ui.value.openPost ?: return@launch
+        runCatching { repo.social.comments(p.id, _ui.value.commentSort) }.onSuccess { l -> _ui.update { it.copy(comments = l) } }
+    }
+
+    fun setCommentSort(sort: String) { _ui.update { it.copy(commentSort = sort) }; loadComments() }
+
+    fun toggleLike(p: com.finchirp.app.data.PostRow) = viewModelScope.launch {
+        patchPost(p.copy(likedByMe = !p.likedByMe, likeCount = (p.likeCount + if (p.likedByMe) -1 else 1).coerceAtLeast(0)))
+        runCatching { repo.social.toggleLike(p.id) }
+            .onSuccess { r -> patchPost(p.copy(likedByMe = r.liked, likeCount = r.likeCount)) }
+            .onFailure { patchPost(p); say("Couldn't update the like. Check your connection.") }
+    }
+
+    fun addComment(text: String) = viewModelScope.launch {
+        val p = _ui.value.openPost ?: return@launch
+        if (text.isBlank()) return@launch
+        runCatching { repo.social.addComment(p.id, text.trim()) }
+            .onSuccess { loadComments(); patchPost(p.copy(commentCount = p.commentCount + 1)) }
+            .onFailure { say("Couldn't post the comment.") }
+    }
+
+    fun deleteComment(id: String) = viewModelScope.launch {
+        val p = _ui.value.openPost ?: return@launch
+        runCatching { repo.social.deleteComment(id) }.onSuccess { loadComments(); patchPost(p.copy(commentCount = (p.commentCount - 1).coerceAtLeast(0))) }
     }
 
     fun openCreate(story: Boolean) = _ui.update { it.copy(page = Page.Create, createStory = story, error = null, prevPage = Page.None) }

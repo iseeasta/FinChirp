@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.offset
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -33,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -138,19 +140,19 @@ fun StoriesStrip(vm: MainViewModel) {
 @Composable
 private fun StoryBubble(label: String, emoji: String?, color: Int, seen: Boolean, hasStory: Boolean, add: Boolean, onAdd: () -> Unit, onClick: () -> Unit) {
     val primary = MaterialTheme.colorScheme.primary
-    Column(Modifier.width(66.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.width(80.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(contentAlignment = Alignment.BottomEnd) {
             Box(
-                Modifier.size(62.dp).clip(CircleShape).clickable(onClick = onClick)
+                Modifier.size(76.dp).clip(CircleShape).clickable(onClick = onClick)
                     .then(
                         if (hasStory && !seen) Modifier.border(2.5.dp, Brush.sweepGradient(listOf(primary, LocalPalette.current.accent2, primary)), CircleShape)
                         else Modifier.border(1.5.dp, MaterialTheme.colorScheme.outline, CircleShape)
                     )
                     .padding(4.dp),
                 contentAlignment = Alignment.Center,
-            ) { Avatar(emoji, color, 52.dp, circle = true) }
+            ) { Avatar(emoji, color, 66.dp, circle = true) }
             if (add) Box(
-                Modifier.size(22.dp).clip(CircleShape).background(primary).border(2.dp, MaterialTheme.colorScheme.background, CircleShape).clickable(onClick = onAdd),
+                Modifier.size(26.dp).clip(CircleShape).background(primary).border(2.dp, MaterialTheme.colorScheme.background, CircleShape).clickable(onClick = onAdd),
                 contentAlignment = Alignment.Center,
             ) { Icon(Icons.Default.Add, "Add to story", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(15.dp)) }
         }
@@ -477,12 +479,12 @@ private fun StoryEndCard(vm: MainViewModel, who: String, first: StoryRow, onRepl
             LazyRow(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 items(others, key = { it.first().username }) { g ->
                     val a = g.first()
-                    Column(Modifier.width(66.dp).clickable { vm.openStories(a.username) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(Modifier.width(80.dp).clickable { vm.openStories(a.username) }, horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(
-                            Modifier.size(62.dp).clip(CircleShape)
+                            Modifier.size(76.dp).clip(CircleShape)
                                 .border(2.5.dp, if (g.all { it.seen }) Color.White.copy(alpha = 0.35f) else MaterialTheme.colorScheme.primary, CircleShape).padding(4.dp),
                             contentAlignment = Alignment.Center,
-                        ) { Avatar(a.emoji, a.color, 52.dp, circle = true) }
+                        ) { Avatar(a.emoji, a.color, 66.dp, circle = true) }
                         Text(a.displayName.substringBefore(' '), color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
@@ -516,21 +518,22 @@ fun ViewersScreen(vm: MainViewModel) {
 // ───────────────────────── posts ─────────────────────────
 
 @Composable
-fun PostCard(p: PostRow, vm: MainViewModel) {
+fun PostCard(p: PostRow, vm: MainViewModel, detail: Boolean = false) {
     var menu by remember { mutableStateOf(false) }
+    val scheme = MaterialTheme.colorScheme
     GroupCard {
-        Column(Modifier.padding(14.dp)) {
+        Column(Modifier.padding(14.dp).then(if (detail) Modifier else Modifier.clickable { vm.openPost(p) })) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.clickable { vm.openProfile(p.username) }) { Avatar(p.emoji, p.color, 40.dp, circle = true) }
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f).clickable { vm.openProfile(p.username) }) {
                     Text(p.displayName, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("@${p.username} · ${timeAgo(p.createdAt)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("@${p.username} · ${timeAgo(p.createdAt)}", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                 }
                 if (p.mine) Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
                     FcMenu(expanded = menu, onDismiss = { menu = false }) {
-                        FcMenuItem(Icons.Default.Delete, "Delete post", danger = true) { menu = false; vm.deletePost(p.id) }
+                        FcMenuItem(Icons.Default.Delete, "Delete post", danger = true) { menu = false; vm.deletePost(p.id); if (detail) vm.back() }
                     }
                 }
             }
@@ -541,6 +544,90 @@ fun PostCard(p: PostRow, vm: MainViewModel) {
                     postImageUrl(p.image), null, contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp).clip(RoundedCornerShape(16.dp)),
                 )
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.clip(RoundedCornerShape(50)).clickable { vm.toggleLike(p) }.padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        if (p.likedByMe) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Like",
+                        tint = if (p.likedByMe) androidx.compose.ui.graphics.Color(0xFFE5484D) else scheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text("${p.likeCount}", style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
+                }
+                Spacer(Modifier.width(8.dp))
+                Row(
+                    Modifier.clip(RoundedCornerShape(50)).clickable(enabled = !detail) { vm.openPost(p) }.padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Default.ChatBubbleOutline, "Comments", tint = scheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("${p.commentCount}", style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun PostScreen(vm: MainViewModel) {
+    val ui by vm.ui.collectAsStateWithLifecycle()
+    val p = ui.openPost
+    var text by rememberSaveable { mutableStateOf("") }
+    val scheme = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxSize().background(scheme.background).imePadding()) {
+        ScreenHeader("Post", onBack = { vm.back() })
+        if (p == null) { Box(Modifier.weight(1f)) {}; return@Column }
+        androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
+            item { PostCard(p, vm, detail = true) }
+            item {
+                Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Comments · ${ui.comments.size}", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    listOf("new" to "Newest", "old" to "Oldest").forEach { (k, t) ->
+                        androidx.compose.material3.FilterChip(
+                            selected = ui.commentSort == k, onClick = { vm.setCommentSort(k) }, label = { Text(t) },
+                            modifier = Modifier.padding(start = 6.dp),
+                        )
+                    }
+                }
+                if (ui.comments.isEmpty()) Text("No comments yet. Say something.", color = scheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 8.dp))
+            }
+            items(ui.comments.size) { i ->
+                val c = ui.comments[i]
+                var menu by remember { mutableStateOf(false) }
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.Top) {
+                    Box(Modifier.clickable { vm.openProfile(c.username) }) { Avatar(c.emoji, c.color, 34.dp, circle = true) }
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(c.displayName, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                            Text("  ${timeAgo(c.createdAt)}", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                        }
+                        Text(c.body)
+                    }
+                    if (c.mine || p.mine) Box {
+                        IconButton(onClick = { menu = true }, modifier = Modifier.size(32.dp)) { Icon(Icons.Default.MoreVert, "More", modifier = Modifier.size(18.dp)) }
+                        FcMenu(expanded = menu, onDismiss = { menu = false }) {
+                            FcMenuItem(Icons.Default.Delete, "Delete comment", danger = true) { menu = false; vm.deleteComment(c.id) }
+                        }
+                    }
+                }
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OutlinedTextField(
+                value = text, onValueChange = { text = it.take(300) }, modifier = Modifier.weight(1f),
+                placeholder = { Text("Write a comment…") }, shape = RoundedCornerShape(28.dp), maxLines = 3,
+            )
+            IconButton(onClick = { vm.addComment(text); text = "" }, enabled = text.isNotBlank()) {
+                Icon(Icons.AutoMirrored.Filled.Send, "Send", tint = if (text.isNotBlank()) scheme.primary else scheme.onSurfaceVariant)
             }
         }
     }
