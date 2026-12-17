@@ -106,6 +106,7 @@ fun ProjectCard(p: ProjectRow, vm: MainViewModel) {
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun ProjectScreen(vm: MainViewModel) {
     val ui by vm.ui.collectAsStateWithLifecycle()
