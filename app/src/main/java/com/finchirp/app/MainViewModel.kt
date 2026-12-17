@@ -49,7 +49,7 @@ enum class Page {
     None, Chat, EditProfile, Blocked, Invite,
     Appearance, Notifications, Privacy, About, NewGroup, EditGroup, ChatInfo, NewPoll,
     ChatSettings, Storage, Staff, ChatWallpaper, Groups, Contacts,
-    Profile, FollowList, Create, Stories, Viewers, StoryCompose, StorySettings, Post, BadgeAdmin,
+    Profile, FollowList, Create, Stories, Viewers, StoryCompose, StorySettings, Post, BadgeAdmin, Project, NewProject,
 }
 enum class ChatFilter { All, Unread, Groups, Direct }
 
@@ -91,6 +91,11 @@ data class UiState(
     val followKind: String = "followers",
     val feed: List<com.finchirp.app.data.PostRow> = emptyList(),
     val feedMode: Int = 0,
+    val projects: List<com.finchirp.app.data.ProjectRow> = emptyList(),
+    val cardProjects: List<com.finchirp.app.data.ProjectRow> = emptyList(),
+    val openProject: com.finchirp.app.data.ProjectRow? = null,
+    val projectComments: List<com.finchirp.app.data.CommentRow> = emptyList(),
+    val projectFrom: Page = Page.None,
     val badgeSheet: com.finchirp.app.data.BadgeInfo? = null,
     val adminUser: com.finchirp.app.data.AdminUser? = null,
     val audit: List<com.finchirp.app.data.AuditRow> = emptyList(),
@@ -352,6 +357,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 Page.Viewers -> it.copy(page = Page.Stories)
                 Page.StoryCompose -> it.copy(page = Page.None, storyDraft = null)
                 Page.Stories -> it.copy(page = it.prevPage, storyOf = null)
+                Page.Project -> it.copy(page = it.projectFrom, openProject = null, projectComments = emptyList())
+                Page.NewProject -> it.copy(page = Page.None)
                 Page.Post -> it.copy(page = it.postFrom, openPost = null, comments = emptyList())
                 Page.Profile -> it.copy(page = it.prevPage, card = null)
                 Page.ChatInfo, Page.NewPoll -> it.copy(page = Page.Chat)
@@ -711,12 +718,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ───── social ─────
 
     fun openProfile(username: String) {
-        _ui.update { it.copy(prevPage = if (it.page == Page.Profile) it.prevPage else it.page, page = Page.Profile, card = null, cardPosts = emptyList(), cardMutuals = emptyList(), error = null) }
+        _ui.update { it.copy(prevPage = if (it.page == Page.Profile) it.prevPage else it.page, page = Page.Profile, card = null, cardPosts = emptyList(), cardProjects = emptyList(), cardMutuals = emptyList(), error = null) }
         viewModelScope.launch {
             val c = runCatching { repo.social.card(username) }.getOrNull()
             if (c == null) { _ui.update { it.copy(page = it.prevPage, info = "Profile not available.") }; return@launch }
             _ui.update { it.copy(card = c) }
             launch { runCatching { repo.social.posts(username) }.onSuccess { l -> _ui.update { it.copy(cardPosts = l) } } }
+            launch { runCatching { repo.social.projects(author = username) }.onSuccess { l -> _ui.update { it.copy(cardProjects = l) } } }
             if (!c.isMe) launch { runCatching { repo.social.mutuals(username) }.onSuccess { l -> _ui.update { it.copy(cardMutuals = l) } } }
         }
     }
@@ -775,9 +783,78 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val feedModes = listOf("foryou", "following", "popular")
 
     fun refreshFeed() = viewModelScope.launch {
+        if (_ui.value.feedMode == 3) { refreshProjects(); return@launch }
         val m = feedModes[_ui.value.feedMode]
         runCatching { repo.social.posts(null, null, 30, m) }.onSuccess { l -> _ui.update { it.copy(feed = l) } }
     }
+
+    fun refreshProjects() = viewModelScope.launch {
+        runCatching { repo.social.projects() }.onSuccess { l -> _ui.update { it.copy(projects = l) } }
+    }
+
+    private fun patchProject(p: com.finchirp.app.data.ProjectRow) {
+        fun List<com.finchirp.app.data.ProjectRow>.sw() = map { if (it.id == p.id) p else it }
+        _ui.update { s -> s.copy(projects = s.projects.sw(), cardProjects = s.cardProjects.sw(), openProject = if (s.openProject?.id == p.id) p else s.openProject) }
+    }
+
+    fun openProject(p: com.finchirp.app.data.ProjectRow) {
+        _ui.update { it.copy(projectFrom = if (it.page == Page.Project) it.projectFrom else it.page, page = Page.Project, openProject = p, projectComments = emptyList(), error = null) }
+        loadProjectComments()
+        viewModelScope.launch { runCatching { repo.social.projects(id = p.id) }.getOrNull()?.firstOrNull()?.let { patchProject(it) } }
+    }
+
+    fun loadProjectComments() = viewModelScope.launch {
+        val p = _ui.value.openProject ?: return@launch
+        runCatching { repo.social.projectComments(p.id, "new") }.onSuccess { l -> _ui.update { it.copy(projectComments = l) } }
+    }
+
+    fun toggleProjectLike(p: com.finchirp.app.data.ProjectRow) = viewModelScope.launch {
+        patchProject(p.copy(likedByMe = !p.likedByMe, likeCount = (p.likeCount + if (p.likedByMe) -1 else 1).coerceAtLeast(0)))
+        runCatching { repo.social.toggleProjectLike(p.id) }
+            .onSuccess { r -> patchProject(p.copy(likedByMe = r.liked, likeCount = r.likeCount)) }
+            .onFailure { patchProject(p); say("Couldn't update the like.") }
+    }
+
+    fun toggleProjectSave(p: com.finchirp.app.data.ProjectRow) = viewModelScope.launch {
+        patchProject(p.copy(savedByMe = !p.savedByMe, saveCount = (p.saveCount + if (p.savedByMe) -1 else 1).coerceAtLeast(0)))
+        runCatching { repo.social.toggleProjectSave(p.id) }
+            .onSuccess { r -> patchProject(p.copy(savedByMe = r.saved, saveCount = r.saveCount)) }
+            .onFailure { patchProject(p); say("Couldn't save the project.") }
+    }
+
+    fun addProjectComment(text: String) = viewModelScope.launch {
+        val p = _ui.value.openProject ?: return@launch
+        if (text.isBlank()) return@launch
+        runCatching { repo.social.addProjectComment(p.id, text.trim()) }
+            .onSuccess { loadProjectComments(); patchProject(p.copy(commentCount = p.commentCount + 1)) }
+            .onFailure { say("Couldn't post the comment.") }
+    }
+
+    fun deleteProjectComment(id: String) = viewModelScope.launch {
+        val p = _ui.value.openProject ?: return@launch
+        runCatching { repo.social.deleteProjectComment(id) }.onSuccess { loadProjectComments(); patchProject(p.copy(commentCount = (p.commentCount - 1).coerceAtLeast(0))) }
+    }
+
+    fun deleteProject(id: String) = viewModelScope.launch {
+        runCatching { repo.social.deleteProject(id) }.onSuccess {
+            _ui.update { s -> s.copy(projects = s.projects.filter { it.id != id }, cardProjects = s.cardProjects.filter { it.id != id }, info = "Project deleted") }
+        }.onFailure { say("Couldn't delete the project.") }
+    }
+
+    fun createProject(title: String, summary: String, description: String, stack: List<String>, repo: String, demo: String,
+                      status: String, version: String, changelog: String, cover: Int) = launchBusy {
+        if (title.isBlank()) return@launchBusy fail("Give the project a title.")
+        for (u in listOf(repo, demo)) if (u.isNotBlank() && !u.trim().startsWith("https://")) return@launchBusy fail("Links must start with https://")
+        try {
+            this.repo.social.createProject(title.trim(), summary, description, stack, repo, demo, status, version, changelog, cover)
+        } catch (e: RestException) {
+            return@launchBusy fail(if ((e.message ?: "").contains("slow down")) "Too many projects today." else "The server refused that.")
+        }
+        _ui.update { it.copy(page = Page.None, info = "Project published", feedMode = 3) }
+        refreshProjects()
+    }
+
+    fun openNewProject() = _ui.update { it.copy(page = Page.NewProject, error = null) }
 
     fun setFeedMode(i: Int) { _ui.update { it.copy(feedMode = i, feed = emptyList()) }; refreshFeed() }
 
@@ -826,13 +903,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openCreate(story: Boolean) = _ui.update { it.copy(page = Page.Create, createStory = story, error = null, prevPage = Page.None) }
 
-    fun publish(story: Boolean, text: String, jpeg: ByteArray?, bg: Int) = launchBusy {
+    fun publish(story: Boolean, text: String, jpeg: ByteArray?, bg: Int, commentsOff: Boolean = false) = launchBusy {
         if (text.isBlank() && jpeg == null) return@launchBusy fail("Write something or add a photo.")
         val path = try { jpeg?.let { repo.social.uploadImage(it) } } catch (e: Exception) {
             return@launchBusy fail("Couldn't upload the photo (${e.javaClass.simpleName}: ${(e.message ?: "").lineSequence().firstOrNull()?.take(100)})")
         }
         try {
-            if (story) repo.social.createStory(text.trim(), path, bg) else repo.social.createPost(text.trim(), path)
+            if (story) repo.social.createStory(text.trim(), path, bg) else repo.social.createPost(text.trim(), path, commentsOff)
         } catch (e: RestException) {
             return@launchBusy fail(if ((e.message ?: "").contains("slow down")) "You're posting too fast. Try again in a bit." else "The server refused that.")
         }

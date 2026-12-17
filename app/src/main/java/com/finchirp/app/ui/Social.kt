@@ -668,7 +668,10 @@ fun PostScreen(vm: MainViewModel) {
                 }
             }
         }
-        Row(
+        if (p.commentsOff) Text(
+            "Comments are turned off for this post.", color = scheme.onSurfaceVariant,
+            modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), textAlign = TextAlign.Center,
+        ) else Row(
             Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -746,12 +749,15 @@ fun ProfileScreen(vm: MainViewModel) {
                         Stat("${c.following}", "Following", Modifier.weight(1f)) { vm.openFollowList("following") }
                     }
                     Spacer(Modifier.height(14.dp))
-                    ChipRow(listOf(0 to "Posts", 1 to "Media"), tab) { tab = it }
+                    ChipRow(listOf(0 to "Posts", 2 to "Projects", 1 to "Media"), tab) { tab = it }
                     Spacer(Modifier.height(12.dp))
                     val posts = ui.cardPosts
                     if (tab == 0) {
                         if (posts.isEmpty()) Text("No posts yet.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
                         posts.forEach { PostCard(it, vm); Spacer(Modifier.height(10.dp)) }
+                    } else if (tab == 2) {
+                        if (ui.cardProjects.isEmpty()) Text("No projects yet.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
+                        ui.cardProjects.forEach { ProjectCard(it, vm); Spacer(Modifier.height(10.dp)) }
                     } else {
                         val media = posts.filter { it.image != null }
                         if (media.isEmpty()) Text("No photos yet.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
@@ -855,6 +861,7 @@ fun CreateScreen(vm: MainViewModel) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
     var text by rememberSaveable { mutableStateOf("") }
+    var commentsOff by rememberSaveable { mutableStateOf(false) }
     var photo by remember { mutableStateOf<Pair<ByteArray, android.graphics.Bitmap>?>(null) }
     val pick = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
@@ -880,11 +887,18 @@ fun CreateScreen(vm: MainViewModel) {
                 ) { Icon(Icons.Default.PhotoLibrary, null); Spacer(Modifier.width(8.dp)); Text(if (photo == null) "Add photo" else "Change photo") }
                 if (photo != null) TextButton(onClick = { photo = null }) { Text("Remove") }
             }
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Turn off comments")
+                    Text("People can still like the post.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                androidx.compose.material3.Switch(checked = commentsOff, onCheckedChange = { commentsOff = it })
+            }
             Footnote("Posts are public: anyone who can find your profile can see them. Stories are added from the row above your chats.")
             ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp)) }
         }
         Button(
-            onClick = { vm.publish(false, text, photo?.first, 0) },
+            onClick = { vm.publish(false, text, photo?.first, 0, commentsOff) },
             enabled = (text.isNotBlank() || photo != null) && !ui.busy,
             shape = RoundedCornerShape(20.dp),
             modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(20.dp).height(52.dp),

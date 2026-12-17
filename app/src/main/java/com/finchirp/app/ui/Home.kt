@@ -120,13 +120,12 @@ fun HomeScreen(vm: MainViewModel) {
                     IconBadge(Icons.Default.Edit, 44.dp); Spacer(Modifier.width(14.dp))
                     Column { Text("Write a post", fontWeight = FontWeight.Medium); Text("Share text and a photo with everyone", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
-                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable { showPlus = false; vm.openNewProject() }.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     IconBadge(Icons.Default.Folder, 44.dp); Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) { Text("Add a project", fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant); Text("Show off what you're building", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    Text(
-                        "Coming soon", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)).padding(horizontal = 10.dp, vertical = 4.dp),
-                    )
+                    Column { Text("Add a project", fontWeight = FontWeight.Medium); Text("Show off what you're building", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
             }
         }
@@ -428,7 +427,7 @@ private fun SearchTab(vm: MainViewModel, chats: List<ChatItem>) {
                             listOf("For you", "Following", "Popular").forEachIndexed { i, t ->
                                 androidx.compose.material3.FilterChip(selected = ui.feedMode == i, onClick = { vm.setFeedMode(i) }, label = { Text(t) })
                             }
-                            androidx.compose.material3.FilterChip(selected = false, onClick = {}, enabled = false, label = { Text("Projects · soon") })
+                            androidx.compose.material3.FilterChip(selected = ui.feedMode == 3, onClick = { vm.setFeedMode(3) }, label = { Text("Projects") })
                         }
                         Row(
                             Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 10.dp).clip(RoundedCornerShape(20.dp))
@@ -439,12 +438,15 @@ private fun SearchTab(vm: MainViewModel, chats: List<ChatItem>) {
                             Spacer(Modifier.width(12.dp))
                             Text("What's on your mind?", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        if (ui.feed.isEmpty()) Text(
+                        if (ui.feedMode == 3 && ui.projects.isEmpty()) Text("No projects yet. Tap + to add one.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (ui.feedMode != 3 && ui.feed.isEmpty()) Text(
                             if (ui.feedMode == 1) "Nothing here. Follow people to see their posts." else "No posts yet. Be the first: tap + to write one.",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    items(ui.feed, key = { "post-" + it.id }) { p ->
+                    if (ui.feedMode == 3) items(ui.projects, key = { "proj-" + it.id }) { p ->
+                        Box(Modifier.padding(bottom = 10.dp)) { ProjectCard(p, vm) }
+                    } else items(ui.feed, key = { "post-" + it.id }) { p ->
                         Box(Modifier.padding(bottom = 10.dp)) { PostCard(p, vm) }
                     }
                 }

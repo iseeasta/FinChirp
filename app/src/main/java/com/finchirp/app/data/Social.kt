@@ -60,6 +60,7 @@ data class PostRow(
     @SerialName("liked_by_me") val likedByMe: Boolean = false,
     val verified: Boolean = false,
     @SerialName("is_bot") val isBot: Boolean = false,
+    @SerialName("comments_off") val commentsOff: Boolean = false,
 )
 
 @Serializable
@@ -111,6 +112,38 @@ data class AuditRow(
     val result: String = "ok",
     @SerialName("created_at") val createdAt: String = "",
 )
+
+@Serializable
+data class ProjectRow(
+    val id: String,
+    val username: String,
+    @SerialName("display_name") val displayName: String,
+    @SerialName("avatar_emoji") val emoji: String,
+    @SerialName("avatar_color") val color: Int = 0,
+    @SerialName("avatar_border") val border: String = "none",
+    val verified: Boolean = false,
+    @SerialName("is_bot") val isBot: Boolean = false,
+    val title: String,
+    val summary: String = "",
+    val description: String = "",
+    val stack: List<String> = emptyList(),
+    @SerialName("repo_url") val repoUrl: String? = null,
+    @SerialName("demo_url") val demoUrl: String? = null,
+    val status: String = "in_progress",
+    val version: String? = null,
+    val changelog: String = "",
+    val cover: Int = 0,
+    @SerialName("created_at") val createdAt: String = "",
+    val mine: Boolean = false,
+    @SerialName("like_count") val likeCount: Int = 0,
+    @SerialName("comment_count") val commentCount: Int = 0,
+    @SerialName("save_count") val saveCount: Int = 0,
+    @SerialName("liked_by_me") val likedByMe: Boolean = false,
+    @SerialName("saved_by_me") val savedByMe: Boolean = false,
+)
+
+@Serializable
+data class SaveResult(val saved: Boolean, @SerialName("save_count") val saveCount: Int)
 
 @Serializable
 data class LikeResult(val liked: Boolean, @SerialName("like_count") val likeCount: Int)
@@ -226,9 +259,48 @@ class SocialApi(private val repo: Repo) {
         return path
     }
 
-    suspend fun createPost(body: String, image: String?) {
+    suspend fun projects(id: String? = null, author: String? = null, mode: String = "recent", query: String? = null): List<ProjectRow> =
+        pg.rpc("list_projects", buildJsonObject {
+            if (id == null) put("p_id", JsonNull) else put("p_id", id)
+            if (author == null) put("p_author", JsonNull) else put("p_author", author)
+            put("p_mode", mode)
+            if (query.isNullOrBlank()) put("p_query", JsonNull) else put("p_query", query)
+            put("p_limit", 30)
+        }).decodeList()
+
+    suspend fun createProject(
+        title: String, summary: String, description: String, stack: List<String>, repo: String, demo: String,
+        status: String, version: String, changelog: String, cover: Int,
+    ) {
+        pg.rpc("create_project", buildJsonObject {
+            put("p_title", title); put("p_summary", summary); put("p_description", description)
+            put("p_stack", kotlinx.serialization.json.JsonArray(stack.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+            put("p_repo", repo); put("p_demo", demo); put("p_status", status); put("p_version", version)
+            put("p_changelog", changelog); put("p_cover", cover)
+        })
+    }
+
+    suspend fun deleteProject(id: String) { pg.rpc("delete_project", buildJsonObject { put("p_id", id) }) }
+
+    suspend fun toggleProjectLike(id: String): LikeResult =
+        pg.rpc("toggle_project_like", buildJsonObject { put("p_id", id) }).decodeList<LikeResult>().first()
+
+    suspend fun toggleProjectSave(id: String): SaveResult =
+        pg.rpc("toggle_project_save", buildJsonObject { put("p_id", id) }).decodeList<SaveResult>().first()
+
+    suspend fun projectComments(id: String, sort: String): List<CommentRow> =
+        pg.rpc("list_project_comments", buildJsonObject { put("p_id", id); put("p_sort", sort) }).decodeList()
+
+    suspend fun addProjectComment(id: String, body: String) {
+        pg.rpc("add_project_comment", buildJsonObject { put("p_id", id); put("p_body", body) })
+    }
+
+    suspend fun deleteProjectComment(id: String) { pg.rpc("delete_project_comment", buildJsonObject { put("p_id", id) }) }
+
+    suspend fun createPost(body: String, image: String?, commentsOff: Boolean = false) {
         pg.rpc("create_post", buildJsonObject {
             put("p_body", body)
+            put("p_comments_off", commentsOff)
             if (image == null) put("p_image", JsonNull) else put("p_image", image)
         })
     }
