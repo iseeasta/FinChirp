@@ -18,6 +18,7 @@ import com.finchirp.app.data.RequestRow
 import com.finchirp.app.data.SearchHit
 import com.finchirp.app.push.Notifier
 import com.finchirp.app.push.Push
+import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.exceptions.RestException
 import io.github.jan.supabase.realtime.PostgresAction
 import io.github.jan.supabase.realtime.channel
