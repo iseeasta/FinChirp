@@ -35,6 +35,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.NotificationsOff
@@ -182,6 +183,20 @@ fun ChatScreen(vm: MainViewModel) {
             }
         }
 
+        ui.extras?.pinnedBody?.let { pb ->
+            if (chat.isGroup) Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.9f)).clickable { vm.openPage(Page.ChatInfo) }.padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Default.PushPin, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Pinned message", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    Text(pb, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
         if (unsent > 0) {
             Text(
                 "$unsent message${if (unsent == 1) "" else "s"} not sent yet. Will retry automatically.",
@@ -222,6 +237,9 @@ fun ChatScreen(vm: MainViewModel) {
             ) {
                 TextButton(onClick = { draft = "> " + m.body.take(80).replace("\n", " ") + "\n"; selected = null }) { Text("Reply") }
                 TextButton(onClick = { clipboard.setText(AnnotatedString(m.body)); selected = null }) { Text("Copy") }
+                if (chat.isGroup && chat.isAdmin && m.kind == "text" && m.status == Status.SENT) {
+                    TextButton(onClick = { vm.pinMessage(m.id); selected = null }) { Text("Pin") }
+                }
                 TextButton(onClick = { selected = null }) { Text("Close") }
             }
         }

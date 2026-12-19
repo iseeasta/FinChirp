@@ -81,6 +81,7 @@ data class UiState(
     val staff: List<com.finchirp.app.data.StaffRow> = emptyList(),
     val quote: String? = null,
     val partner: com.finchirp.app.data.PublicProfile? = null,
+    val extras: com.finchirp.app.data.GroupExtras? = null,
     val chatSearch: String? = null, // non-null while the in-chat search bar is open
     val hub: Boolean = false, // true while browsing sub-pages opened from the Settings hub
     // social
@@ -385,9 +386,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openChat(roomId: String) {
-        _ui.update { it.copy(page = Page.Chat, roomId = roomId, error = null, polls = emptyMap(), announce = false, members = emptyList(), chatSearch = null) }
+        _ui.update { it.copy(page = Page.Chat, roomId = roomId, error = null, polls = emptyMap(), announce = false, members = emptyList(), chatSearch = null, extras = null) }
         Notifier.clearRoom(theApp, roomId)
-        viewModelScope.launch { refreshPeople(); refreshPolls() }
+        viewModelScope.launch { refreshPeople(); refreshPolls(); loadExtras() }
     }
 
     fun setFilter(f: ChatFilter) = _ui.update { it.copy(filter = f, tab = Tab.Chats) }
@@ -658,12 +659,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         refreshPeople()
     }
 
-    fun updateGroup(name: String, emoji: String, color: Int) = launchBusy {
+    fun loadExtras() {
+        val room = _ui.value.roomId ?: return
+        viewModelScope.launch {
+            val e = runCatching { repo.groupExtras(room) }.getOrNull()
+            _ui.update { if (it.roomId == room) it.copy(extras = e) else it }
+        }
+    }
+
+    fun pinMessage(messageId: String?) = launchBusy {
+        val room = _ui.value.roomId ?: return@launchBusy
+        val r = repo.pinMessage(room, messageId)
+        if (!r.ok) return@launchBusy fail("Only admins can pin messages.")
+        loadExtras()
+        _ui.update { it.copy(info = if (messageId == null) "Unpinned" else "Pinned") }
+    }
+
+    fun updateGroup(name: String, emoji: String, color: Int, description: String? = null) = launchBusy {
         val room = _ui.value.roomId ?: return@launchBusy
         val n = name.trim()
         if (n.isEmpty()) return@launchBusy fail("Give the group a name.")
         val r = repo.updateGroup(room, n, emoji, color)
         if (!r.ok) return@launchBusy fail("Only admins can edit the group.")
+        if (description != null) repo.setGroupDescription(room, description.trim())
+        loadExtras()
         refreshChatsQuiet()
         _ui.update { it.copy(page = Page.ChatInfo) }
     }

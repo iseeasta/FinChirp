@@ -70,6 +70,7 @@ fun GroupForm(vm: MainViewModel, editing: Boolean) {
     var name by rememberSaveable { mutableStateOf(cur?.groupName ?: "") }
     var emoji by rememberSaveable { mutableStateOf(cur?.groupEmoji ?: GroupEmojis.first()) }
     var color by rememberSaveable { mutableStateOf(cur?.groupColor ?: 4) }
+    var desc by rememberSaveable { mutableStateOf(ui.extras?.description ?: "") }
     var query by rememberSaveable { mutableStateOf("") }
     val picked = remember { mutableStateListOf<String>() }
     val scheme = MaterialTheme.colorScheme
@@ -102,6 +103,12 @@ fun GroupForm(vm: MainViewModel, editing: Boolean) {
                 label = { Text("Group name") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
                 supportingText = { Text("${name.length}/40", modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.End) },
+            )
+            OutlinedTextField(
+                value = desc, onValueChange = { desc = it.take(200) },
+                label = { Text("Description (optional)") }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                shape = RoundedCornerShape(16.dp), minLines = 2, maxLines = 4,
+                supportingText = { Text("${desc.length}/200", modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.End) },
             )
             SectionLabel("Icon")
             GroupEmojis.chunked(6).forEach { row ->
@@ -193,7 +200,7 @@ fun GroupForm(vm: MainViewModel, editing: Boolean) {
             }
         }
         Button(
-            onClick = { if (editing) vm.updateGroup(name, emoji, color) else vm.createGroup(name, emoji, color, picked.toList()) },
+            onClick = { if (editing) vm.updateGroup(name, emoji, color, desc) else vm.createGroup(name, emoji, color, picked.toList()) },
             enabled = !ui.busy && name.isNotBlank(),
             shape = RoundedCornerShape(20.dp),
             modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(20.dp).height(52.dp),
@@ -264,6 +271,31 @@ fun ChatInfoScreen(vm: MainViewModel) {
                 ) { vm.setMuted(chat.roomId, !chat.muted) }
                 InfoTile(Icons.Default.Wallpaper, "Wallpaper", Modifier.weight(1f)) { vm.openPage(Page.ChatWallpaper) }
                 if (chat.isGroup && chat.isAdmin) InfoTile(Icons.Default.Edit, "Edit", Modifier.weight(1f)) { vm.openPage(Page.EditGroup) }
+            }
+            if (chat.isGroup) {
+                Spacer(Modifier.height(10.dp))
+                GroupCard {
+                    Column(Modifier.padding(16.dp)) {
+                        Text("Group description", fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            ui.extras?.description?.takeIf { it.isNotBlank() } ?: if (chat.isAdmin) "No description yet. Add one with Edit." else "No description.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    ui.extras?.pinnedBody?.let { pb ->
+                        RowDivider()
+                        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
+                            Icon(Icons.Default.PushPin, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text("Pinned message${ui.extras?.pinnedBy?.let { " · $it" } ?: ""}", style = MaterialTheme.typography.labelLarge)
+                                Text(pb, maxLines = 4, overflow = androidx.compose.ui.text.overflow.TextOverflow.Ellipsis)
+                            }
+                            if (chat.isAdmin) TextButton(onClick = { vm.pinMessage(null) }) { Text("Unpin") }
+                        }
+                    }
+                }
             }
             Spacer(Modifier.height(10.dp))
             GroupCard {

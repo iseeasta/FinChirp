@@ -118,6 +118,14 @@ data class RequestRow(
 )
 
 @Serializable
+data class GroupExtras(
+    val description: String? = null,
+    @SerialName("pinned_id") val pinnedId: String? = null,
+    @SerialName("pinned_body") val pinnedBody: String? = null,
+    @SerialName("pinned_by") val pinnedBy: String? = null,
+)
+
+@Serializable
 data class BlockRow(
     val username: String,
     @SerialName("display_name") val displayName: String,
@@ -376,6 +384,18 @@ class Repo(ctx: Context) {
     suspend fun updateGroup(room: String, name: String, emoji: String, color: Int): OpResult =
         supabase.postgrest.rpc("update_group", buildJsonObject {
             put("p_room", room); put("p_name", name); put("p_emoji", emoji); put("p_color", color)
+        }).decodeAs<OpResult>()
+
+    suspend fun groupExtras(room: String): GroupExtras? =
+        supabase.postgrest.rpc("group_extras", buildJsonObject { put("p_room", room) }).decodeList<GroupExtras>().firstOrNull()
+
+    suspend fun setGroupDescription(room: String, text: String): OpResult =
+        supabase.postgrest.rpc("set_group_description", buildJsonObject { put("p_room", room); put("p_description", text) }).decodeAs<OpResult>()
+
+    /** messageId null = unpin */
+    suspend fun pinMessage(room: String, messageId: String?): OpResult =
+        supabase.postgrest.rpc("pin_message", buildJsonObject {
+            put("p_room", room); put("p_message", messageId?.let { kotlinx.serialization.json.JsonPrimitive(it) } ?: kotlinx.serialization.json.JsonNull)
         }).decodeAs<OpResult>()
 
     suspend fun listContacts(): List<ContactRow> = supabase.postgrest.rpc("list_contacts").decodeList<ContactRow>()
