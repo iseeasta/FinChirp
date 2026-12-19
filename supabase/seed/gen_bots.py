@@ -237,20 +237,20 @@ B = [
  ["Tap along and count the beats per bar. You will start to hear structure everywhere.","Most pop songs repeat the chorus because repetition makes it memorable."]),
 ]
 DROP = {"terminal_tinkerer","script_scribe","contrast_checker","scam_scout","pixel_historian","studio_scout","ros_ranger","beat_bard"}
+exec(open(__import__("os").path.join(__import__("os").path.dirname(__file__), "more_bots.py"), encoding="utf-8").read())
 B = [b for b in B if b[0] not in DROP]
-assert len(B) == 50, len(B)
-assert len({b[2] for b in B}) == 50
-assert len({b[0] for b in B}) == 50 and len({b[2] for b in B}) == 50 or True
+assert len({b[0] for b in B}) == len(B), "duplicate username"
+assert len({b[2] for b in B}) == len(B), "duplicate emoji"
 data = []
 for u, d, e, c, cat, bio, projs, posts in B:
     assert 3 <= len(u) <= 20 and len(d) <= 30 and len(bio) <= 140, u
-    data.append({"u": u, "d": d, "e": e, "c": c, "cat": cat, "bio": bio,
+    data.append({"u": u, "d": d, "e": "✿" + e, "c": c, "cat": cat, "bio": bio,
                  "p": [{"t": t, "s": s, "k": k.split(","), "st": st, "d": ds} for t, s, k, st, ds in projs], "x": posts})
 import sys
-lo, hi = (int(sys.argv[1]), int(sys.argv[2])) if len(sys.argv) > 2 else (0, 50)
+lo, hi = (int(sys.argv[1]), int(sys.argv[2])) if len(sys.argv) > 2 else (0, len(B))
 data = data[lo:hi]
 js = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("'", "''")
-print("""-- Seed: 50 official BOT accounts (dev/demo). Idempotent. No fake engagement: no likes, comments or follows are created.
+print("""-- Seed: official BOT accounts (dev/demo). Idempotent. No fake engagement: no likes, comments or follows are created.
 do $seed$
 declare r jsonb; uid uuid; pr jsonb; i int;
 begin

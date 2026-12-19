@@ -114,6 +114,7 @@ data class RequestRow(
     @SerialName("avatar_emoji") val emoji: String,
     @SerialName("avatar_color") val color: Int,
     val bio: String = "",
+    @SerialName("created_at") val createdAt: String = "",
 )
 
 @Serializable
@@ -150,6 +151,8 @@ data class PersonRow(
     @SerialName("display_name") val displayName: String,
     @SerialName("avatar_emoji") val emoji: String,
     @SerialName("avatar_color") val color: Int,
+    @SerialName("is_bot") val isBot: Boolean = false,
+    val verified: Boolean = false,
 )
 
 @Serializable
@@ -401,7 +404,7 @@ class Repo(ctx: Context) {
     /** Profiles of everyone I share a chat with (RLS), keyed by user id, so group bubbles can show names. */
     suspend fun fetchPeople(): Map<String, PersonRow> =
         supabase.postgrest.from("profiles")
-            .select(Columns.list("user_id", "username", "display_name", "avatar_emoji", "avatar_color"))
+            .select(Columns.list("user_id", "username", "display_name", "avatar_emoji", "avatar_color", "is_bot", "verified"))
             .decodeList<PersonRow>().associateBy { it.userId }
 
     // ───── polls ─────

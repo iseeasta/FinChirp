@@ -523,23 +523,21 @@ fun ViewersScreen(vm: MainViewModel) {
 fun NameWithBadges(
     name: String, username: String, verified: Boolean, isBot: Boolean, vm: MainViewModel,
     style: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.bodyLarge,
-    weight: FontWeight = FontWeight.SemiBold, color: Color = Color.Unspecified,
+    weight: FontWeight = FontWeight.SemiBold, color: Color = Color.Unspecified, owner: Boolean = false,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(name, style = style, fontWeight = weight, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        if (owner) {
+            Spacer(Modifier.width(4.dp))
+            OwnerCrown(16.dp, Modifier.clickable { vm.showBadge(username) })
+        }
         if (verified) {
             Spacer(Modifier.width(4.dp))
-            Icon(Icons.Default.Verified, "Verified", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp).clickable { vm.showBadge(username) })
+            VerifiedSeal(16.dp, modifier = Modifier.clickable { vm.showBadge(username) })
         }
         if (isBot) {
             Spacer(Modifier.width(6.dp))
-            Text(
-                "BOT", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.clip(RoundedCornerShape(6.dp))
-                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(6.dp))
-                    .clickable { vm.showBadge(username) }.padding(horizontal = 5.dp, vertical = 1.dp),
-            )
+            BotPill(Modifier.clickable { vm.showBadge(username) })
         }
     }
 }
@@ -548,20 +546,36 @@ fun NameWithBadges(
 fun BadgeSheetHost(vm: MainViewModel) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     val b = ui.badgeSheet ?: return
+    val owner = b.owner
+    val title = when { owner -> "Platform owner"; b.isBot -> "Bot account"; else -> "Verified account" }
+    val lines: List<String> = when {
+        owner -> listOf("Runs FinChirp", "Can verify accounts and moderate", "Every admin action is logged")
+        b.isBot -> listOf("Automated account", "Clearly labelled as a bot", "Does not pose as a person")
+        else -> listOf("Authentic account", "Identity checked by FinChirp", "Granted by the platform owner")
+    }
     androidx.compose.material3.AlertDialog(
         onDismissRequest = { vm.hideBadge() },
+        shape = RoundedCornerShape(24.dp),
         confirmButton = { androidx.compose.material3.TextButton(onClick = { vm.hideBadge() }) { Text("Close") } },
-        title = { Text(if (b.isBot) "BOT account" else "Verified account") },
+        icon = {
+            when {
+                owner -> OwnerCrown(56.dp)
+                b.isBot -> BotEmblem(64.dp)
+                else -> VerifiedSeal(56.dp)
+            }
+        },
+        title = { Text(title, fontWeight = FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (b.isBot) {
-                    Text("Official FinChirp bot account. This profile is operated by an automated account.")
-                    if (!b.botCategory.isNullOrBlank()) Text("Category: ${b.botCategory}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (!b.botDescription.isNullOrBlank()) Text(b.botDescription!!, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                lines.forEach { l ->
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Icon(Icons.Default.CheckCircle, null, tint = if (b.isBot && !owner) BotPurple else BadgeBlue, modifier = Modifier.size(18.dp))
+                        Text(l)
+                    }
                 }
-                if (b.verified) {
-                    Text("Verified by FinChirp." + if (!b.verifiedCategory.isNullOrBlank()) " Category: ${b.verifiedCategory}." else "")
-                }
+                if (b.isBot && !b.botCategory.isNullOrBlank()) Text("Category: ${b.botCategory}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (b.isBot && !b.botDescription.isNullOrBlank()) Text(b.botDescription!!, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (b.verified && !b.verifiedCategory.isNullOrBlank()) Text("Category: ${b.verifiedCategory}", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
     )
@@ -689,13 +703,19 @@ fun PostScreen(vm: MainViewModel) {
 // ───────────────────────── profile page ─────────────────────────
 
 @Composable
-fun ProfileScreen(vm: MainViewModel) {
+fun ProfileScreen(vm: MainViewModel, embedded: Boolean = false) {
     val ui by vm.ui.collectAsStateWithLifecycle()
-    val c = ui.card
+    val c = ui.card.takeIf { !embedded || it?.isMe == true }
     var tab by rememberSaveable { mutableStateOf(0) }
     var menu by remember { mutableStateOf(false) }
     NightScreen {
         Column(Modifier.fillMaxSize()) {
+            if (embedded) {
+                Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Profile", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(start = 16.dp))
+                    IconButton(onClick = { vm.openPage(Page.SettingsHub) }) { Icon(Icons.Default.Settings, "Settings") }
+                }
+            } else {
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { vm.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                 Text("Profile", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(start = 12.dp))
@@ -706,16 +726,26 @@ fun ProfileScreen(vm: MainViewModel) {
                     }
                 }
             }
+            }
             if (c == null) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { androidx.compose.material3.CircularProgressIndicator() }; return@Column }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(20.dp))) {
+                Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(20.dp)).then(if (c.isMe) Modifier.clickable { vm.openPage(Page.EditProfile) } else Modifier)) {
                     ProfileBanner(c.banner, Modifier.fillMaxWidth().height(150.dp), fade = false)
+                    if (c.isMe) Box(Modifier.align(Alignment.BottomEnd).padding(8.dp).clip(CircleShape).background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.45f)).padding(6.dp)) {
+                        Icon(Icons.Default.Edit, "Edit banner", tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(16.dp))
+                    }
                 }
                 Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).offset(y = (-44).dp), verticalAlignment = Alignment.Bottom) {
-                    BorderedAvatar(c.border, 96.dp) { Avatar(c.emoji, c.color, 96.dp, circle = true) }
+                    Box {
+                        BorderedAvatar(c.border, 96.dp) { Avatar(c.emoji, c.color, 96.dp, circle = true) }
+                        if (c.isMe) Box(
+                            Modifier.align(Alignment.BottomEnd).clip(CircleShape).background(MaterialTheme.colorScheme.primary)
+                                .clickable { vm.openPage(Page.EditProfile) }.padding(7.dp),
+                        ) { Icon(Icons.Default.CameraAlt, "Edit photo", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(14.dp)) }
+                    }
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f).padding(bottom = 6.dp)) {
-                        NameWithBadges(c.displayName, c.username, c.verified, c.isBot, vm, MaterialTheme.typography.titleLarge, FontWeight.Bold)
+                        NameWithBadges(c.displayName, c.username, c.verified, c.isBot, vm, MaterialTheme.typography.titleLarge, FontWeight.Bold, owner = c.owner)
                         Text("@${c.username}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
@@ -800,7 +830,7 @@ fun ProfileScreen(vm: MainViewModel) {
                             }
                         }
                     }
-                    Spacer(Modifier.height(40.dp))
+                    Spacer(Modifier.height(if (embedded) 120.dp else 40.dp))
                 }
             }
         }

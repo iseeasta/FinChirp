@@ -22,6 +22,9 @@ import com.finchirp.app.R
  * A preset is stored on the server as "@g01" / "@b01" in the avatar field, so nothing is uploaded for it.
  * Which set a person browses is picked on their phone and never sent anywhere.
  */
+/** Bot accounts store their avatar as this prefix plus an emoji; the app draws it on a flower pattern. */
+const val BOT_PREFIX = "✿"
+
 class Preset(val key: String, val female: Boolean, val resId: Int)
 
 val Presets: List<Preset> = listOf(
@@ -89,6 +92,11 @@ fun Avatar(emoji: String?, color: Int, size: Dp = 48.dp, circle: Boolean = false
     } else if (preset != null) {
         if (circle) Image(painterResource(preset.resId), null, contentScale = ContentScale.Crop, modifier = Modifier.size(size).clip(CircleShape))
         else AvatarArt(preset, size)
+    } else if (emoji != null && emoji.startsWith(BOT_PREFIX)) {
+        // Bot accounts: emoji on a flower-pattern disc.
+        FlowerDisc(avatarColor(color), size, if (circle) CircleShape else avatarClip(size)) {
+            Text(emoji.removePrefix(BOT_PREFIX), fontSize = (size.value * 0.5f).sp)
+        }
     } else {
         Box(Modifier.size(size).clip(if (circle) CircleShape else avatarClip(size)).background(avatarColor(color)), contentAlignment = Alignment.Center) {
             Text(emoji ?: "?", fontSize = (size.value * 0.5f).sp)

@@ -208,7 +208,7 @@ fun ChatScreen(vm: MainViewModel) {
                         onVote = { p, i -> vm.vote(p, i) },
                         onClose = { p -> vm.closePoll(p) },
                     )
-                    else -> Bubble(m, mine = mine, who = who, person = ui.people[m.senderId], st = settings, onRetry = { vm.retry(m.id) }, onLongPress = { selected = m })
+                    else -> Bubble(m, mine = mine, who = who, person = ui.people[m.senderId], vm = vm, st = settings, onRetry = { vm.retry(m.id) }, onLongPress = { selected = m })
                 }
             }
         }
@@ -292,7 +292,7 @@ private fun ShareCodeButton(code: String) {
 
 @Composable
 private fun Bubble(
-    m: MessageEntity, mine: Boolean, who: String?, person: com.finchirp.app.data.PersonRow?,
+    m: MessageEntity, mine: Boolean, who: String?, person: com.finchirp.app.data.PersonRow?, vm: MainViewModel,
     st: com.finchirp.app.data.AppSettings, onRetry: () -> Unit, onLongPress: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -321,8 +321,19 @@ private fun Bubble(
             ),
         ) {
             Column(Modifier.padding(start = 14.dp, end = 12.dp, top = 8.dp, bottom = 6.dp)) {
-                if (who != null) Text(who, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = scheme.primary)
-                Text(m.body)
+                if (who != null) {
+                    if (person != null) NameWithBadges(who, person.username, person.verified, person.isBot, vm, MaterialTheme.typography.labelLarge, FontWeight.SemiBold, scheme.primary)
+                    else Text(who, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = scheme.primary)
+                }
+                // A reply is stored as "> quoted line" then the reply text; show the quote as a block.
+                val quote = if (m.body.startsWith("> ")) m.body.substringBefore("\n").removePrefix("> ") else null
+                val text = if (quote != null) m.body.substringAfter("\n", "") else m.body
+                if (quote != null) Row(Modifier.padding(top = 2.dp, bottom = 4.dp).height(androidx.compose.foundation.layout.IntrinsicSize.Min)) {
+                    Box(Modifier.width(3.dp).fillMaxHeight().clip(RoundedCornerShape(2.dp)).background(scheme.primary))
+                    Spacer(Modifier.width(8.dp))
+                    Text(quote, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, color = fg.copy(alpha = 0.75f))
+                }
+                Text(text.ifBlank { if (quote != null) "" else m.body })
                 val tick = if (mine && st.showTicks && m.status == Status.SENT) "  ✓✓" else ""
                 val meta = when (m.status) {
                     Status.PENDING -> (if (st.showTimestamps) formatTime(m.createdAt) else "") + "  …"

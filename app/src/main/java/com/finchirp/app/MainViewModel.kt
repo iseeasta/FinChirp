@@ -50,7 +50,7 @@ enum class Page {
     None, Chat, EditProfile, Blocked, Invite,
     Appearance, Notifications, Privacy, About, NewGroup, EditGroup, ChatInfo, NewPoll,
     ChatSettings, Storage, Staff, ChatWallpaper, Groups, Contacts,
-    Profile, FollowList, Create, Stories, Viewers, StoryCompose, StorySettings, Post, BadgeAdmin, Project, NewProject,
+    Profile, FollowList, Create, Stories, Viewers, StoryCompose, StorySettings, Post, BadgeAdmin, Project, NewProject, SettingsHub,
 }
 enum class ChatFilter { All, Unread, Groups, Direct }
 
@@ -427,8 +427,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 Page.ChatInfo, Page.NewPoll -> it.copy(page = Page.Chat)
                 Page.ChatWallpaper -> it.copy(page = Page.ChatInfo)
                 Page.EditGroup -> it.copy(page = Page.ChatInfo)
-                Page.Appearance, Page.Notifications, Page.Privacy, Page.About, Page.ChatSettings, Page.Storage, Page.Staff, Page.BadgeAdmin, Page.EditProfile, Page.Groups, Page.Contacts ->
-                    it.copy(page = Page.None)
+                Page.Appearance, Page.Notifications, Page.Privacy, Page.About, Page.ChatSettings, Page.Storage, Page.Staff, Page.BadgeAdmin, Page.Invite ->
+                    it.copy(page = Page.SettingsHub)
+                Page.EditProfile, Page.Groups, Page.Contacts, Page.SettingsHub -> it.copy(page = Page.None)
                 Page.None -> it
                 else -> it.copy(page = Page.None, inviteCode = null)
             }.copy(error = null)
@@ -789,6 +790,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             launch { runCatching { repo.social.posts(username) }.onSuccess { l -> _ui.update { it.copy(cardPosts = l) } } }
             launch { runCatching { repo.social.projects(author = username) }.onSuccess { l -> _ui.update { it.copy(cardProjects = l) } } }
             if (!c.isMe) launch { runCatching { repo.social.mutuals(username) }.onSuccess { l -> _ui.update { it.copy(cardMutuals = l) } } }
+        }
+    }
+
+    /** Loads my own card for the Me tab without leaving it. */
+    fun loadMyCard() {
+        val u = _ui.value.me?.username ?: return
+        viewModelScope.launch {
+            val c = runCatching { repo.social.card(u) }.getOrNull() ?: return@launch
+            _ui.update { it.copy(card = c) }
+            launch { runCatching { repo.social.posts(u) }.onSuccess { l -> _ui.update { it.copy(cardPosts = l) } } }
+            launch { runCatching { repo.social.projects(author = u) }.onSuccess { l -> _ui.update { it.copy(cardProjects = l) } } }
         }
     }
 

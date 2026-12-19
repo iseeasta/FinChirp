@@ -517,17 +517,50 @@ private fun HitCard(hit: SearchHit, busy: Boolean, onOpen: () -> Unit, onRequest
 
 
 @Composable
-private fun IncomingCard(r: RequestRow, busy: Boolean, vm: MainViewModel) {
-    PersonCard(r.displayName, r.username, r.emoji, r.color, r.bio, { vm.openProfile(r.username) }) {
-        TextButton(onClick = { vm.respond(r.id, "block") }, enabled = !busy) {
-            Text("Block", color = MaterialTheme.colorScheme.error)
+private fun RequestCard(r: RequestRow, incoming: Boolean, busy: Boolean, vm: MainViewModel) {
+    var menu by remember { mutableStateOf(false) }
+    val scheme = MaterialTheme.colorScheme
+    GroupCard {
+        Column(Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.clickable { vm.openProfile(r.username) }) { Avatar(r.emoji, r.color, 52.dp, circle = true) }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(r.displayName, fontWeight = FontWeight.Bold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Text("@${r.username}", color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    val ago = if (r.createdAt.isNotBlank()) timeAgo(r.createdAt) else ""
+                    Text(
+                        if (incoming) ago.ifBlank { "Wants to chat" } else "Request sent" + if (ago.isNotBlank()) " · $ago" else "",
+                        color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                if (!incoming) Text(
+                    "Pending", color = androidx.compose.ui.graphics.Color(0xFFB7791F), style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(androidx.compose.ui.graphics.Color(0xFFFFF1D6)).padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+            }
+            if (r.bio.isNotBlank()) { Spacer(Modifier.height(8.dp)); Text(r.bio, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium) }
+            Spacer(Modifier.height(12.dp))
+            if (incoming) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Button(onClick = { vm.respond(r.id, "accept") }, enabled = !busy, shape = RoundedCornerShape(20.dp), modifier = Modifier.weight(1f)) { Text("Accept") }
+                    OutlinedButton(onClick = { vm.respond(r.id, "decline") }, enabled = !busy, shape = RoundedCornerShape(20.dp), modifier = Modifier.weight(1f)) { Text("Decline") }
+                    Box {
+                        IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
+                        FcMenu(expanded = menu, onDismiss = { menu = false }) {
+                            FcMenuItem(Icons.Default.Person, "View profile") { menu = false; vm.openProfile(r.username) }
+                            FcMenuItem(Icons.Default.Block, "Block", "They can't message or follow you", danger = true) { menu = false; vm.respond(r.id, "block") }
+                        }
+                    }
+                }
+            } else {
+                OutlinedButton(onClick = { vm.cancelRequest(r.id) }, enabled = !busy, shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.Refresh, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Withdraw request")
+                }
+            }
         }
-        TextButton(onClick = { vm.respond(r.id, "decline") }, enabled = !busy) { Text("Decline") }
-        Spacer(Modifier.width(4.dp))
-        Button(onClick = { vm.respond(r.id, "accept") }, enabled = !busy) { Text("Accept") }
     }
 }
-
 
 // ───────────────────────── requests ─────────────────────────
 
@@ -559,11 +592,19 @@ private fun RequestsTab(vm: MainViewModel) {
                         }
                     }
                 }
-                if (tab == 0) items(incoming, key = { it.id }) { r -> IncomingCard(r, ui.busy, vm) }
-                else items(outgoing, key = { it.id }) { r ->
-                    PersonCard(r.displayName, r.username, r.emoji, r.color, r.bio, { vm.openProfile(r.username) }) {
-                        Text("Pending", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 8.dp))
-                        OutlinedButton(onClick = { vm.cancelRequest(r.id) }, enabled = !ui.busy) { Text("Cancel") }
+                if (tab == 0) items(incoming, key = { it.id }) { r -> RequestCard(r, true, ui.busy, vm) }
+                else items(outgoing, key = { it.id }) { r -> RequestCard(r, false, ui.busy, vm) }
+                item {
+                    GroupCard(Modifier.clickable { vm.selectTab(Tab.Search) }) {
+                        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.AutoMirrored.Filled.Send, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
+                            Spacer(Modifier.width(14.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text("Grow your network", fontWeight = FontWeight.SemiBold)
+                                Text("Find people by username and ask to chat", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+                        }
                     }
                 }
             }
@@ -573,62 +614,24 @@ private fun RequestsTab(vm: MainViewModel) {
 
 // ───────────────────────── me ─────────────────────────
 
-/** Profile on top of its banner, then every app setting. Nothing here is repeated anywhere else. */
+/** The Me tab is the profile itself; the gear opens every app setting. */
 @Composable
 private fun MeTab(vm: MainViewModel) {
+    LaunchedEffect(Unit) { vm.loadMyCard() }
+    ProfileScreen(vm, embedded = true)
+}
+
+/** Every setting in one place, reached from the gear on the profile. */
+@Composable
+fun SettingsHubScreen(vm: MainViewModel) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     val s by vm.settings.collectAsStateWithLifecycle()
     val me = ui.me ?: return
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Box(Modifier.fillMaxWidth()) {
-            ProfileBanner(me.banner, Modifier.matchParentSize())
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                TabHeader("Me")
-                Spacer(Modifier.height(36.dp))
-                Box {
-                    BorderedAvatar(me.border, 112.dp) { Avatar(me.emoji, me.color, 112.dp, circle = true) }
-                    Box(
-                        Modifier.align(Alignment.BottomEnd).padding(6.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary)
-                            .clickable { vm.openPage(Page.EditProfile) }.padding(8.dp),
-                    ) { Icon(Icons.Default.CameraAlt, "Edit profile", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(16.dp)) }
-                }
-                Spacer(Modifier.height(10.dp))
-                Text(me.displayName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text("@${me.username}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (me.role != "user") {
-                    Spacer(Modifier.height(6.dp))
-                    Box(
-                        Modifier.clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primaryContainer)
-                            .padding(horizontal = 10.dp, vertical = 3.dp)
-                    ) { Text(me.role.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary) }
-                }
-                if (me.bio.isNotBlank()) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(me.bio, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 32.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                }
-                Spacer(Modifier.height(28.dp))
-            }
-        }
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        ScreenHeader("Settings", onBack = { vm.back() })
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
             GroupCard {
-                NavRow(Icons.Default.Person, "View my profile", "See it the way others do") { vm.openMyProfile() }
-            }
-            Spacer(Modifier.height(14.dp))
-            GroupCard {
-                Row(
-                    Modifier.fillMaxWidth().clickable { vm.openPage(Page.EditProfile) }.padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.size(width = 84.dp, height = 56.dp).clip(RoundedCornerShape(12.dp))) {
-                        ProfileBanner(me.banner, Modifier.fillMaxSize())
-                    }
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("Customise your profile", fontWeight = FontWeight.SemiBold)
-                        Text("Name, photo, banner, border, bio", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                NavRow(Icons.Default.Edit, "Edit profile", "Name, photo, banner, border, bio") { vm.openPage(Page.EditProfile) }
             }
             Spacer(Modifier.height(14.dp))
             GroupCard {
@@ -654,7 +657,7 @@ private fun MeTab(vm: MainViewModel) {
                 RowDivider()
                 NavRow(Icons.Default.Info, "About", "FinChirp, your account, honest limits") { vm.openPage(Page.About) }
             }
-            Spacer(Modifier.height(FloatingBarSpace))
+            Spacer(Modifier.height(40.dp))
         }
     }
 }

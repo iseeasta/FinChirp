@@ -127,6 +127,7 @@ fun FinChirpApp(vm: MainViewModel) {
                     Page.ChatSettings -> ChatSettingsScreen(vm)
                     Page.Storage -> StorageScreen(vm)
                     Page.Staff -> StaffScreen(vm)
+                    Page.SettingsHub -> SettingsHubScreen(vm)
                     Page.BadgeAdmin -> BadgeAdminScreen(vm)
                     Page.ChatWallpaper -> ChatWallpaperScreen(vm)
                     Page.Notifications -> NotificationsScreen(vm)

@@ -32,6 +32,7 @@ data class ProfileCard(
     val verified: Boolean = false,
     @SerialName("is_bot") val isBot: Boolean = false,
     @SerialName("bot_category") val botCategory: String? = null,
+    val owner: Boolean = false,
 )
 
 @Serializable
@@ -85,6 +86,7 @@ data class BadgeInfo(
     @SerialName("bot_description") val botDescription: String? = null,
     val verified: Boolean = false,
     @SerialName("verified_category") val verifiedCategory: String? = null,
+    val owner: Boolean = false,
 )
 
 @Serializable
