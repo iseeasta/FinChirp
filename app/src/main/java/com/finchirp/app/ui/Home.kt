@@ -597,7 +597,7 @@ private fun RequestsTab(vm: MainViewModel) {
                 item {
                     GroupCard(Modifier.clickable { vm.selectTab(Tab.Search) }) {
                         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.AutoMirrored.Filled.Send, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
+                            Icon(Icons.Default.Send, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
                             Spacer(Modifier.width(14.dp))
                             Column(Modifier.weight(1f)) {
                                 Text("Grow your network", fontWeight = FontWeight.SemiBold)
