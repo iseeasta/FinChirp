@@ -290,7 +290,7 @@ fun ChatInfoScreen(vm: MainViewModel) {
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
                                 Text("Pinned message${ui.extras?.pinnedBy?.let { " · $it" } ?: ""}", style = MaterialTheme.typography.labelLarge)
-                                Text(pb, maxLines = 4, overflow = androidx.compose.ui.text.overflow.TextOverflow.Ellipsis)
+                                Text(pb, maxLines = 4, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                             }
                             if (chat.isAdmin) TextButton(onClick = { vm.pinMessage(null) }) { Text("Unpin") }
                         }
