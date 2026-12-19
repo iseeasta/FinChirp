@@ -6,6 +6,7 @@ import androidx.room.Room
 import com.finchirp.app.BuildConfig
 import io.github.jan.supabase.auth.Auth
 import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.auth.providers.Google
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.exceptions.RestException
 import io.github.jan.supabase.postgrest.Postgrest
@@ -192,7 +193,10 @@ class Repo(ctx: Context) {
     }
 
     val supabase = createSupabaseClient(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY) {
-        install(Auth)
+        install(Auth) {
+            scheme = "com.finchirp.app"
+            host = "login-callback"
+        }
         install(Postgrest)
         install(Realtime)
         install(Storage)
@@ -218,6 +222,23 @@ class Repo(ctx: Context) {
         if (!hasSession()) supabase.auth.signInAnonymously()
         prefs.myId = supabase.auth.currentUserOrNull()?.id ?: prefs.myId
     }
+
+    private val appCtx = ctx.applicationContext
+
+    @android.annotation.SuppressLint("HardwareIds")
+    fun deviceId(): String =
+        android.provider.Settings.Secure.getString(appCtx.contentResolver, android.provider.Settings.Secure.ANDROID_ID) ?: "unknown-device"
+
+    /** "ok" | "taken" | "other_device" | "error" */
+    suspend fun bindDevice(move: Boolean): String = try {
+        supabase.postgrest.rpc("bind_device", buildJsonObject { put("p_device", deviceId()); put("p_move", move) }).decodeAsOrNull<String>() ?: "error"
+    } catch (e: Exception) { "error" }
+
+    fun googleLinked(): Boolean = supabase.auth.currentUserOrNull()?.identities?.any { it.provider == "google" } == true
+    fun googleEmail(): String? = supabase.auth.currentUserOrNull()?.email
+
+    suspend fun linkGoogle() { supabase.auth.linkIdentity(Google) }
+    suspend fun signInGoogle() { supabase.auth.signInWith(Google) }
 
     fun myId(): String? = supabase.auth.currentUserOrNull()?.id ?: prefs.myId
 

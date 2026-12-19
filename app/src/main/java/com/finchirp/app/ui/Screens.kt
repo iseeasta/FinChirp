@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
@@ -117,7 +118,8 @@ fun FinChirpApp(vm: MainViewModel) {
             when (ui.stage) {
                 Stage.Loading -> {}
                 Stage.SessionLost -> SessionLostScreen(vm)
-                Stage.NeedProfile -> CreateProfileScreen(busy = ui.busy) { vm.createProfile(it) }
+                Stage.OtherDevice -> OtherDeviceScreen(vm)
+                Stage.NeedProfile -> CreateProfileScreen(busy = ui.busy, onRestore = { vm.startGoogleRestore() }) { vm.createProfile(it) }
                 Stage.Main -> when (ui.page) {
                     Page.None -> HomeScreen(vm)
                     Page.Chat -> ChatScreen(vm)
@@ -211,7 +213,7 @@ private fun UsernameStatus(u: String) {
 
 /** First-run profile: handle, then "I am a…" (an avatar is assigned, not picked), then about. */
 @Composable
-fun CreateProfileScreen(busy: Boolean, onSubmit: (MyProfile) -> Unit) {
+fun CreateProfileScreen(busy: Boolean, onRestore: () -> Unit = {}, onSubmit: (MyProfile) -> Unit) {
     val steps = listOf("Account", "You", "Details", "Privacy")
     var step by rememberSaveable { mutableStateOf(0) }
     var username by rememberSaveable { mutableStateOf("") }
@@ -232,6 +234,10 @@ fun CreateProfileScreen(busy: Boolean, onSubmit: (MyProfile) -> Unit) {
 
     Column(Modifier.fillMaxSize().imePadding()) {
         ScreenHeader("Create your profile", onBack = if (step > 0) ({ step -= 1 }) else null)
+        if (step == 0) androidx.compose.material3.TextButton(onClick = onRestore, modifier = Modifier.padding(horizontal = 12.dp)) {
+            Icon(Icons.Default.AccountCircle, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
+            Text("Already have an account? Restore with Google")
+        }
         // step indicator: numbered dots with labels
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             steps.forEachIndexed { i, label ->
@@ -547,6 +553,25 @@ private fun SessionLostScreen(vm: MainViewModel) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(24.dp))
-        Button(onClick = { vm.startOver() }, modifier = Modifier.fillMaxWidth()) { Text("Start over") }
+        Button(onClick = { vm.startGoogleRestore() }, modifier = Modifier.fillMaxWidth()) { Text("Restore with Google") }
+        Spacer(Modifier.height(8.dp))
+        androidx.compose.material3.OutlinedButton(onClick = { vm.startOver() }, modifier = Modifier.fillMaxWidth()) { Text("Start over") }
+    }
+}
+
+@Composable
+private fun OtherDeviceScreen(vm: MainViewModel) {
+    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center) {
+        Text("Account active on another phone", fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(12.dp))
+        Text(
+            "This account is tied to a different phone, and one account can only be used on one phone. " +
+                "If you moved to this phone, restore it with the Google account you connected as backup.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(24.dp))
+        Button(onClick = { vm.startGoogleRestore() }, modifier = Modifier.fillMaxWidth()) { Text("Restore with Google") }
+        Spacer(Modifier.height(8.dp))
+        androidx.compose.material3.OutlinedButton(onClick = { vm.startOver() }, modifier = Modifier.fillMaxWidth()) { Text("Remove this copy") }
     }
 }

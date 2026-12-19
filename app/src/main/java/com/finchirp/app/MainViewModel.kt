@@ -43,7 +43,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class Stage { Loading, SessionLost, NeedProfile, Main }
+enum class Stage { Loading, SessionLost, NeedProfile, OtherDevice, Main }
 enum class Tab { Chats, Search, Requests, Me }
 enum class Page {
     None, Chat, EditProfile, Blocked, Invite,
@@ -91,6 +91,9 @@ data class UiState(
     val followKind: String = "followers",
     val feed: List<com.finchirp.app.data.PostRow> = emptyList(),
     val feedMode: Int = 0,
+    val googleLinked: Boolean = false,
+    val googleEmail: String? = null,
+    val googleBusy: Boolean = false,
     val projects: List<com.finchirp.app.data.ProjectRow> = emptyList(),
     val cardProjects: List<com.finchirp.app.data.ProjectRow> = emptyList(),
     val openProject: com.finchirp.app.data.ProjectRow? = null,
@@ -157,9 +160,59 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private var pendingGoogle: String? = null
+
     init {
         runCatching { connectivity.registerDefaultNetworkCallback(networkCallback) }
         viewModelScope.launch { boot() }
+        viewModelScope.launch {
+            runCatching { repo.awaitAuth() }
+            repo.supabase.auth.sessionStatus.collect { st ->
+                if (st !is io.github.jan.supabase.auth.status.SessionStatus.Authenticated) return@collect
+                val restore = pendingGoogle == "restore" ||
+                    (pendingGoogle == null && _ui.value.stage in listOf(Stage.NeedProfile, Stage.SessionLost) && repo.googleLinked())
+                val link = pendingGoogle == "link"
+                if (!restore && !link) { refreshGoogle(); return@collect }
+                pendingGoogle = null
+                if (link) { refreshGoogle(); _ui.update { it.copy(googleBusy = false, info = "Google account connected") }; return@collect }
+                finishRestore()
+            }
+        }
+    }
+
+    fun refreshGoogle() = _ui.update { it.copy(googleLinked = repo.googleLinked(), googleEmail = repo.googleEmail()) }
+
+    fun startGoogleLink() = viewModelScope.launch {
+        pendingGoogle = "link"
+        _ui.update { it.copy(googleBusy = true, error = null) }
+        runCatching { repo.linkGoogle() }.onFailure {
+            pendingGoogle = null
+            _ui.update { s -> s.copy(googleBusy = false, error = "Couldn't start Google sign-in. Google sign-in may not be enabled on the server yet.") }
+        }
+    }
+
+    fun startGoogleRestore() = viewModelScope.launch {
+        pendingGoogle = "restore"
+        _ui.update { it.copy(googleBusy = true, error = null) }
+        runCatching { repo.signInGoogle() }.onFailure {
+            pendingGoogle = null
+            _ui.update { s -> s.copy(googleBusy = false, error = "Couldn't start Google sign-in. Google sign-in may not be enabled on the server yet.") }
+        }
+    }
+
+    private suspend fun finishRestore() {
+        val bound = repo.bindDevice(move = true)
+        if (bound != "ok") { _ui.update { it.copy(googleBusy = false, error = "This phone is tied to a different account.") }; return }
+        refreshGoogle()
+        val remote = runCatching { repo.fetchMyProfile() }.getOrNull()
+        _ui.update { it.copy(googleBusy = false, myId = repo.myId()) }
+        if (remote != null) {
+            prefs.profile = remote
+            _ui.update { it.copy(me = remote, info = "Welcome back, ${remote.displayName}") }
+            enterMain()
+        } else {
+            _ui.update { it.copy(stage = Stage.NeedProfile, info = "No FinChirp account is linked to this Google account yet. Create your profile; Google backup is already connected.") }
+        }
     }
 
     override fun onCleared() {
@@ -233,6 +286,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _ui.update { it.copy(stage = Stage.NeedProfile) }
             return
         }
+        if (repo.hasSession() && repo.bindDevice(move = false) == "other_device") {
+            _ui.update { it.copy(stage = Stage.OtherDevice) }
+            return
+        }
+        refreshGoogle()
         enterMain()
     }
 
@@ -254,6 +312,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val err = validate(p, checkUsername = true)
         if (err != null) return@launchBusy fail(err)
         repo.ensureSignedIn()
+        when (repo.bindDevice(move = false)) {
+            "taken" -> return@launchBusy fail("This phone already has a FinChirp account that is backed up with Google. Tap \"Restore with Google\" to get it back.")
+            "other_device" -> return@launchBusy fail("This account is tied to another phone.")
+        }
         val res = repo.saveProfile(p)
         if (res.ok && p.emoji.startsWith("@")) prefs.assignedAvatar = p.emoji
         if (!res.ok) return@launchBusy fail(profileError(res))

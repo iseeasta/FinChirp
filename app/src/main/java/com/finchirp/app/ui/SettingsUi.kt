@@ -593,8 +593,6 @@ fun AboutScreen(vm: MainViewModel) {
             1 -> GroupCard {
                 AboutItem(Icons.Default.PermMedia, "Photos, voice, files", "Planned, with size limits and automatic deletion after 7 days.")
                 RowDivider()
-                AboutItem(Icons.Default.AccountCircle, "Google sign-in and recovery", "Planned: get your account back after a reinstall or on a new phone.")
-                RowDivider()
                 AboutItem(Icons.Default.Lock, "End-to-end encryption", "Planned. Today messages are protected in transit and by access rules, but the server operator could technically read them.")
                 RowDivider()
                 AboutItem(Icons.Default.Flag, "Reporting and moderation", "Planned: report a message and have staff review it.")
@@ -604,7 +602,19 @@ fun AboutScreen(vm: MainViewModel) {
                 RowDivider()
                 InfoRow("Role", (ui.me?.role ?: "user").replaceFirstChar { it.uppercase() }, null)
                 RowDivider()
-                InfoRow("Sign-in", "This phone", "Clearing app data or uninstalling loses the account until Google sign-in is added.")
+                InfoRow("This phone", "Linked", "One account per phone. A second account can't be created on this phone, and a copy of the app data won't work on another phone.")
+                RowDivider()
+                InfoRow(
+                    "Google backup", if (ui.googleLinked) "Connected" else "Not connected",
+                    if (ui.googleLinked) (ui.googleEmail ?: "Your account can be restored on a new phone.")
+                    else "Without it, clearing app data or losing this phone loses the account.",
+                )
+                if (!ui.googleLinked) {
+                    androidx.compose.material3.Button(
+                        onClick = { vm.startGoogleLink() }, enabled = !ui.googleBusy,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 14.dp),
+                    ) { Text(if (ui.googleBusy) "Opening Google…" else "Connect Google") }
+                }
             }
         }
     }
