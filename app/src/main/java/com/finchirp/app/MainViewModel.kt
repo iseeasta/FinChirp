@@ -317,6 +317,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         when (repo.bindDevice(move = false)) {
             "taken" -> return@launchBusy fail("This phone already has a FinChirp account that is backed up with Google. Tap \"Restore with Google\" to get it back.")
             "other_device" -> return@launchBusy fail("This account is tied to another phone.")
+            "ip_limited" -> return@launchBusy fail("Too many new accounts were created from this network today. Try again tomorrow or switch networks.")
         }
         val res = repo.saveProfile(p)
         if (res.ok && p.emoji.startsWith("@")) prefs.assignedAvatar = p.emoji
