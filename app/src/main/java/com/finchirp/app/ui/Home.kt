@@ -179,8 +179,8 @@ private fun ChatsTab(vm: MainViewModel, chats: List<ChatItem>) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (logo != null) {
-                    androidx.compose.foundation.Image(painterResource(logo), null, Modifier.size(30.dp).clip(RoundedCornerShape(9.dp)))
-                    Spacer(Modifier.width(10.dp))
+                    BrandMark(38.dp)
+                    Spacer(Modifier.width(8.dp))
                 }
                 Text(
                     androidx.compose.ui.text.buildAnnotatedString {

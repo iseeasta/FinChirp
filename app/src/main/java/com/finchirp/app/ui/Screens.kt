@@ -108,7 +108,7 @@ fun FinChirpApp(vm: MainViewModel) {
 
     // Splash shows for ~1.7 s (at least until the first screen is known), then cross-fades into the app.
     var splash by remember { mutableStateOf(true) }
-    LaunchedEffect(Unit) { delay(1700); splash = false }
+    LaunchedEffect(Unit) { delay(2300); splash = false }
     val showSplash = splash || ui.stage == Stage.Loading
 
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {

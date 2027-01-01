@@ -176,7 +176,7 @@ fun TabHeader(title: String, actions: @Composable () -> Unit = {}) {
 
 @Composable
 fun HeaderAction(icon: ImageVector, description: String, onClick: () -> Unit) {
-    IconButton(onClick = onClick, modifier = Modifier.size(40.dp)) { Icon(icon, description, tint = MaterialTheme.colorScheme.onSurface) }
+    IconButton(onClick = onClick, modifier = Modifier.size(48.dp)) { Icon(icon, description, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(28.dp)) }
 }
 
 // ───────────── chips ─────────────
